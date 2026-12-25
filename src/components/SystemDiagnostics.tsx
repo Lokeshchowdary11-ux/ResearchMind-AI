@@ -64,6 +64,41 @@ interface AssetCheck {
   status: number;
 }
 
+interface GeminiUsageSnapshot {
+  defaultModel?: string;
+  recommendedLightModel?: string;
+  modelBreakers?: Record<string, { open: boolean; remainingSeconds: number; reason: string | null; trips: number }>;
+  caches?: {
+    geminiInteractions?: { size: number; hits: number; misses: number; coalesced: number };
+    geminiEmbeddings?: { size: number; hits: number; misses: number; coalesced: number };
+  };
+  usage?: {
+    trackingSince?: string;
+    totals?: {
+      requests: number;
+      successes: number;
+      cacheHits: number;
+      coalesced: number;
+      retries: number;
+      errors: number;
+      rateLimits429: number;
+      dailyQuotaTrips: number;
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+    };
+    byModel?: Array<{
+      model: string;
+      requests: number;
+      successes: number;
+      cacheHits: number;
+      rateLimits429: number;
+      totalTokens: number;
+      lastError?: { code: string; quotaType?: string; quotaId?: string; message: string; at: string } | null;
+    }>;
+  };
+}
+
 const BRAND_ASSETS = [
   '/favicon.svg',
   '/favicon.ico',
@@ -103,6 +138,7 @@ export const SystemDiagnostics: React.FC<SystemDiagnosticsProps> = ({
   const [firestoreNote, setFirestoreNote] = useState('');
   const [sec, setSec] = useState<SecurityState | null>(null);
   const [assets, setAssets] = useState<AssetCheck[]>([]);
+  const [geminiUsage, setGeminiUsage] = useState<GeminiUsageSnapshot | null>(null);
   const [authLogs, setAuthLogs] = useState<AuthDebugEntry[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
   const [fileResult, setFileResult] = useState<FileCheckResult | null>(null);
@@ -115,10 +151,11 @@ export const SystemDiagnostics: React.FC<SystemDiagnosticsProps> = ({
   const runDiagnostics = useCallback(async () => {
     setChecking(true);
     try {
-      const [healthRes, secRes, fsRes, assetResults] = await Promise.allSettled([
+      const [healthRes, secRes, fsRes, quotaRes, assetResults] = await Promise.allSettled([
         fetch('/api/health').then((r) => r.json()),
         fetch('/api/security/status').then((r) => r.json()),
         testFirestoreConnection(),
+        fetch('/api/rate-limit/status').then((r) => r.json()),
         Promise.all(
           BRAND_ASSETS.map(async (path) => {
             try {
@@ -157,6 +194,10 @@ export const SystemDiagnostics: React.FC<SystemDiagnosticsProps> = ({
       } else {
         setFirestoreOk(false);
         setFirestoreNote('Connection check failed.');
+      }
+
+      if (quotaRes.status === 'fulfilled' && quotaRes.value?.gemini) {
+        setGeminiUsage(quotaRes.value.gemini as GeminiUsageSnapshot);
       }
 
       if (assetResults.status === 'fulfilled') {
@@ -365,6 +406,92 @@ export const SystemDiagnostics: React.FC<SystemDiagnosticsProps> = ({
           </div>
         </div>
       </section>
+
+      {geminiUsage?.usage?.totals && (
+        <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Gemini API Consumption &amp; Quota Status
+              </h2>
+              <p className="text-slate-500 dark:text-slate-400">
+                Real server-side counts since restart (lightweight tasks route to{' '}
+                <span className="font-mono">{geminiUsage.recommendedLightModel || 'gemini-3.5-flash-lite'}</span>;
+                default synthesis uses <span className="font-mono">{geminiUsage.defaultModel || 'gemini-helium'}</span>).
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-slate-500">
+              {geminiUsage.usage.totals.totalTokens.toLocaleString()} tokens
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {[
+              ['Upstream Calls', geminiUsage.usage.totals.requests],
+              ['Cache Hits', geminiUsage.usage.totals.cacheHits],
+              ['Coalesced', geminiUsage.usage.totals.coalesced],
+              ['Retries', geminiUsage.usage.totals.retries],
+              ['HTTP 429s', geminiUsage.usage.totals.rateLimits429],
+              ['Quota Trips', geminiUsage.usage.totals.dailyQuotaTrips],
+            ].map(([label, val]) => (
+              <div key={String(label)} className="p-3 rounded-xl glass-subtle border border-slate-200/50 dark:border-slate-700/40">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">{label}</div>
+                <div className="text-base font-semibold tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                  {Number(val).toLocaleString()}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {geminiUsage.modelBreakers && Object.keys(geminiUsage.modelBreakers).length > 0 && (
+            <div className="space-y-1.5">
+              <div className="font-semibold text-amber-700 dark:text-amber-300">Model Circuit Breakers</div>
+              {Object.entries(geminiUsage.modelBreakers).map(([m, b]) => (
+                <div
+                  key={m}
+                  className="px-3 py-2 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 flex flex-wrap justify-between gap-2"
+                >
+                  <span className="font-mono font-semibold">{m}</span>
+                  <span>
+                    {b.open ? `Paused (${b.remainingSeconds}s remaining)` : `Recovered (${b.trips} prior trip)`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {geminiUsage.usage.byModel && geminiUsage.usage.byModel.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200/60 dark:border-slate-700/50 text-slate-500 dark:text-slate-400">
+                    <th className="py-1.5 pr-3 font-medium">Model</th>
+                    <th className="py-1.5 pr-3 font-medium text-right">Calls</th>
+                    <th className="py-1.5 pr-3 font-medium text-right">Cache</th>
+                    <th className="py-1.5 pr-3 font-medium text-right">429s</th>
+                    <th className="py-1.5 pr-3 font-medium text-right">Tokens</th>
+                    <th className="py-1.5 font-medium">Last Issue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/60 font-mono text-[11px]">
+                  {geminiUsage.usage.byModel.map((m) => (
+                    <tr key={m.model}>
+                      <td className="py-1.5 pr-3 text-slate-800 dark:text-slate-200">{m.model}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{m.requests}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{m.cacheHits}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{m.rateLimits429}</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{m.totalTokens.toLocaleString()}</td>
+                      <td className="py-1.5 text-slate-500 dark:text-slate-400 truncate max-w-[260px]" title={m.lastError?.message || ''}>
+                        {m.lastError ? `${m.lastError.code}${m.lastError.quotaId ? ` (${m.lastError.quotaId})` : ''}` : 'None'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid lg:grid-cols-2 gap-5">
         <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-3 text-xs">

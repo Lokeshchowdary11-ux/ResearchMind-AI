@@ -21,6 +21,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { auth, formatFirebaseAuthError, googleProvider } from '../lib/firebase';
+import { sendVerificationEmailViaServer } from '../lib/emailClient';
 import {
   deleteAllUserCloudData,
   updateUserProfilePrefs,
@@ -196,8 +197,9 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
               type="button"
               onClick={async () => {
                 try {
-                  await sendEmailVerification(user);
-                  setMessage('Verification email sent.');
+                  const res = await sendVerificationEmailViaServer(user, 'verification_resend');
+                  if (res.ok) setMessage('Verification email sent.');
+                  else setError(res.error || 'Unable to send verification email.');
                 } catch (err) {
                   setError(formatFirebaseAuthError(err));
                 }

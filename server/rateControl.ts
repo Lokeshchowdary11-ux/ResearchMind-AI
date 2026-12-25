@@ -9,6 +9,8 @@ export type RateLimitSource =
   | 'transient_upstream'
   | 'non_retryable';
 
+export type QuotaType = 'daily' | 'per_minute' | 'tokens_per_minute' | 'zero_tier_limit' | 'unknown';
+
 export interface ClassifiedUpstreamError {
   source: RateLimitSource;
   status: number;
@@ -18,6 +20,13 @@ export interface ClassifiedUpstreamError {
   retryAfterSeconds?: number;
   code: string;
   message: string;
+  model?: string;
+  project?: string;
+  quotaType?: QuotaType;
+  quotaMetric?: string;
+  quotaId?: string;
+  quotaValue?: string;
+  suggestedModel?: string;
 }
 
 export class RateLimitError extends Error {
@@ -28,6 +37,13 @@ export class RateLimitError extends Error {
   readonly retryAfterMs?: number;
   readonly retryAfterSeconds?: number;
   readonly code: string;
+  readonly model?: string;
+  readonly project?: string;
+  readonly quotaType?: QuotaType;
+  readonly quotaMetric?: string;
+  readonly quotaId?: string;
+  readonly quotaValue?: string;
+  readonly suggestedModel?: string;
 
   constructor(info: ClassifiedUpstreamError) {
     super(info.message);
@@ -39,6 +55,13 @@ export class RateLimitError extends Error {
     this.retryAfterMs = info.retryAfterMs;
     this.retryAfterSeconds = info.retryAfterSeconds;
     this.code = info.code;
+    this.model = info.model;
+    this.project = info.project;
+    this.quotaType = info.quotaType;
+    this.quotaMetric = info.quotaMetric;
+    this.quotaId = info.quotaId;
+    this.quotaValue = info.quotaValue;
+    this.suggestedModel = info.suggestedModel;
   }
 }
 
@@ -190,9 +213,70 @@ function extractStatusFromError(err: unknown): number | undefined {
   return undefined;
 }
 
+function extractQuotaDetails(raw: string, fallbackModel?: string): {
+  model?: string;
+  project?: string;
+  quotaMetric?: string;
+  quotaId?: string;
+  quotaValue?: string;
+  quotaType: QuotaType;
+} {
+  const lower = raw.toLowerCase();
+  const metricMatch = raw.match(/"quotaMetric"\s*:\s*"([^"]+)"/i) || raw.match(/metric:\s*([a-z0-9._/-]+)/i);
+  const idMatch = raw.match(/"quotaId"\s*:\s*"([^"]+)"/i) || raw.match(/quota_id:\s*([a-z0-9._-]+)/i);
+  const valueMatch = raw.match(/"quotaValue"\s*:\s*"(\d+)"/i) || raw.match(/limit:\s*(\d+)/i);
+  const modelMatch =
+    raw.match(/"model"\s*:\s*"([^"]+)"/i) ||
+    raw.match(/model:\s*([a-z0-9._-]+)/i);
+  const consumerMatch =
+    raw.match(/"consumer"\s*:\s*"(projects\/[^"]+)"/i) ||
+    raw.match(/\b(projects\/\d+)\b/i);
+
+  const quotaMetric = metricMatch?.[1]?.replace(/[.,;:]+$/, '');
+  const quotaId = idMatch?.[1]?.replace(/[.,;:]+$/, '');
+  const quotaValue = valueMatch?.[1];
+  const model = (modelMatch?.[1]?.replace(/[.,;:]+$/, '')) || fallbackModel;
+  const project = consumerMatch?.[1]?.replace(/[.,;:]+$/, '');
+
+  let quotaType: QuotaType = 'unknown';
+  if (
+    quotaValue === '0' ||
+    lower.includes('limit: 0') ||
+    lower.includes('limit": 0') ||
+    lower.includes('limit":0') ||
+    (lower.includes('free_tier') && lower.includes(' 0'))
+  ) {
+    quotaType = 'zero_tier_limit';
+  } else if (
+    lower.includes('perday') ||
+    lower.includes('per day') ||
+    lower.includes('daily') ||
+    lower.includes('generaterequestsperday') ||
+    lower.includes('generatecontentinputtokensperday')
+  ) {
+    quotaType = 'daily';
+  } else if (
+    lower.includes('tokensperminute') ||
+    lower.includes('input_token_count') ||
+    lower.includes('tokens per minute')
+  ) {
+    quotaType = 'tokens_per_minute';
+  } else if (
+    lower.includes('perminute') ||
+    lower.includes('per minute') ||
+    lower.includes('requestsperminute') ||
+    lower.includes('rate limit')
+  ) {
+    quotaType = 'per_minute';
+  }
+
+  return { model, project, quotaMetric, quotaId, quotaValue, quotaType };
+}
+
 export function classifyUpstreamError(
   err: unknown,
-  provider: 'gemini' | 'academic' = 'gemini'
+  provider: 'gemini' | 'academic' = 'gemini',
+  context?: { model?: string }
 ): ClassifiedUpstreamError {
   if (err instanceof RateLimitError) {
     return {
@@ -204,6 +288,13 @@ export function classifyUpstreamError(
       retryAfterSeconds: err.retryAfterSeconds,
       code: err.code,
       message: err.message,
+      model: err.model ?? context?.model,
+      project: err.project,
+      quotaType: err.quotaType,
+      quotaMetric: err.quotaMetric,
+      quotaId: err.quotaId,
+      quotaValue: err.quotaValue,
+      suggestedModel: err.suggestedModel,
     };
   }
 
@@ -227,6 +318,7 @@ export function classifyUpstreamError(
       retryable: false,
       isDailyQuota: false,
       code: 'PERMISSION_DENIED',
+      model: context?.model,
       message:
         'Gemini API key error (invalid or lacking permission). Check your key in Settings > Secrets.',
     };
@@ -255,22 +347,29 @@ export function classifyUpstreamError(
       };
     }
 
-    // Detect exhausted daily quota or zero-quota paid model restrictions (must NOT loop retries)
-    const isDailyOrZeroQuota =
-      lower.includes('perday') ||
-      lower.includes('per day') ||
-      lower.includes('daily') ||
-      lower.includes('limit: 0') ||
-      lower.includes('limit": 0') ||
-      lower.includes('limit":0') ||
-      lower.includes('free_tier_requests') && lower.includes('0') ||
-      lower.includes('generatecontentinputtokensperday') ||
-      lower.includes('generaterequestsperday') ||
+    const q = extractQuotaDetails(raw, context?.model);
+    const isZeroOrBilling =
+      q.quotaType === 'zero_tier_limit' ||
       lower.includes('billing') ||
-      lower.includes('paid tier') ||
-      lower.includes('exceeded your current quota');
+      lower.includes('paid tier');
+    const isDaily = q.quotaType === 'daily' || lower.includes('exceeded your current quota');
+    const isDailyOrZeroQuota = isDaily || isZeroOrBilling;
+    const suggestedModel =
+      q.model && q.model !== 'gemini-3.5-flash-lite' ? 'gemini-3.5-flash-lite' : undefined;
+
+    const detailTag = [
+      q.model ? `model=${q.model}` : null,
+      q.quotaId ? `quota=${q.quotaId}` : q.quotaType !== 'unknown' ? `type=${q.quotaType}` : null,
+      q.quotaValue ? `limit=${q.quotaValue}` : null,
+      q.project ? `project=${q.project}` : null,
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     if (isDailyOrZeroQuota) {
+      const actionHint = isZeroOrBilling
+        ? `This model has no available free-tier quota on the current key. Switch to a standard Flash model (such as ${suggestedModel ?? 'gemini-3.5-flash-lite'} or gemini-helium) or attach a billing-enabled API key in Settings > Secrets.`
+        : 'Automatic retries are paused to protect your daily quota. Wait for the daily reset, use offline NLP / saved reports, or try gemini-3.5-flash-lite if quota remains.';
       return {
         source: 'gemini_daily_quota',
         status: 429,
@@ -278,9 +377,15 @@ export function classifyUpstreamError(
         isDailyQuota: true,
         retryAfterMs,
         retryAfterSeconds,
-        code: 'GEMINI_DAILY_QUOTA_EXHAUSTED',
-        message:
-          'Gemini API daily quota or plan tier limit is exhausted (RESOURCE_EXHAUSTED). Automatic retries are paused to protect your quota. Wait for daily reset or check your billing-enabled API key in Settings > Secrets.',
+        code: isZeroOrBilling ? 'GEMINI_ZERO_TIER_QUOTA' : 'GEMINI_DAILY_QUOTA_EXHAUSTED',
+        model: q.model,
+        project: q.project,
+        quotaType: isZeroOrBilling ? 'zero_tier_limit' : 'daily',
+        quotaMetric: q.quotaMetric,
+        quotaId: q.quotaId,
+        quotaValue: q.quotaValue,
+        suggestedModel,
+        message: `Gemini quota exhausted${detailTag ? ` (${detailTag})` : ''}. ${actionHint}`,
       };
     }
 
@@ -292,7 +397,14 @@ export function classifyUpstreamError(
       retryAfterMs,
       retryAfterSeconds,
       code: 'RESOURCE_EXHAUSTED',
-      message: `Gemini API rate limit reached (HTTP 429 / RESOURCE_EXHAUSTED).${
+      model: q.model,
+      project: q.project,
+      quotaType: q.quotaType === 'unknown' ? 'per_minute' : q.quotaType,
+      quotaMetric: q.quotaMetric,
+      quotaId: q.quotaId,
+      quotaValue: q.quotaValue,
+      suggestedModel,
+      message: `Gemini API rate limit reached${detailTag ? ` (${detailTag})` : ''}.${
         retryAfterSeconds ? ` Suggested wait: ${retryAfterSeconds}s.` : ' Please wait a moment before retrying.'
       }`,
     };

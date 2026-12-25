@@ -1,12 +1,17 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import AuthenticatedApp from './AuthenticatedApp';
 import { AuthViews, type AuthViewMode } from './components/AuthViews';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LabBackground } from './components/LabBackground';
-import { SplashScreen } from './components/SplashScreen';
 import { auth, FIREBASE_INIT_STATUS, logAuthDebugEvent } from './lib/firebase';
+import {
+  buildPreservedActionUrl,
+  isEmailActionPath,
+  parseEmailActionParams,
+  type ParsedEmailAction,
+} from './lib/emailActionHandler';
 
-const AuthenticatedApp = lazy(() => import('./AuthenticatedApp'));
 
 const APPEARANCE_STORAGE_KEY = 'researchmind_appearance_v1';
 
@@ -34,20 +39,52 @@ export default function App() {
     }
     return null;
   });
-  const [authPath, setAuthPath] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.location.pathname : '/login'
-  );
+  const [actionParams, setActionParams] = useState<ParsedEmailAction>(() => {
+    if (typeof window === 'undefined') {
+      return parseEmailActionParams('', '/login');
+    }
+    return parseEmailActionParams(window.location.search, window.location.pathname);
+  });
+  const [authPath, setAuthPath] = useState<string>(() => {
+    if (typeof window === 'undefined') return '/login';
+    const parsed = parseEmailActionParams(window.location.search, window.location.pathname);
+    if (parsed.status !== 'none') {
+      return parsed.mode === 'resetPassword' ? '/reset-password' : '/auth/action';
+    }
+    return window.location.pathname;
+  });
   const [authViewMode, setAuthViewMode] = useState<AuthViewMode>(() => {
     if (typeof window === 'undefined') return 'login';
+    const parsed = parseEmailActionParams(window.location.search, window.location.pathname);
+    if (parsed.status !== 'none') {
+      return parsed.status === 'valid' && parsed.mode === 'resetPassword' ? 'reset' : 'action';
+    }
     const p = window.location.pathname;
     if (p === '/register') return 'register';
     if (p === '/forgot-password') return 'forgot';
     if (p === '/reset-password') return 'reset';
     if (p === '/verify-email') return 'verify';
+    if (p === '/auth/action' || p === '/__/auth/action') return 'action';
     return 'login';
   });
-  const [oobCode, setOobCode] = useState<string | null>(null);
+  const [oobCode, setOobCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const parsed = parseEmailActionParams(window.location.search, window.location.pathname);
+    return parsed.status === 'valid' ? parsed.oobCode : null;
+  });
   const performanceMode = useMemo(() => readPerformanceMode(), []);
+
+  const clearActionParams = useCallback(() => {
+    setOobCode(null);
+    setActionParams(parseEmailActionParams('', '/login'));
+    if (typeof window !== 'undefined' && window.location.search) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // sandboxed iframe may restrict history manipulation
+      }
+    }
+  }, []);
 
   const navigateAuthPath = useCallback((mode: AuthViewMode, replace = false) => {
     const map: Record<AuthViewMode, string> = {
@@ -56,6 +93,7 @@ export default function App() {
       forgot: '/forgot-password',
       reset: '/reset-password',
       verify: '/verify-email',
+      action: '/auth/action',
     };
     const nextPath = map[mode];
     setAuthViewMode(mode);
@@ -73,37 +111,47 @@ export default function App() {
     }
   }, []);
 
-  // Sync browser Back/Forward navigation with URL-aware auth routing
+  // Sync browser Back/Forward navigation with URL-aware auth routing (preserving action query params)
   useEffect(() => {
     const onPopState = () => {
+      const parsed = parseEmailActionParams(window.location.search, window.location.pathname);
+      if (parsed.status !== 'none') {
+        setActionParams(parsed);
+        setOobCode(parsed.status === 'valid' ? parsed.oobCode : null);
+        setAuthPath(parsed.status === 'valid' && parsed.mode === 'resetPassword' ? '/reset-password' : '/auth/action');
+        setAuthViewMode(parsed.status === 'valid' && parsed.mode === 'resetPassword' ? 'reset' : 'action');
+        return;
+      }
       const p = window.location.pathname;
       setAuthPath(p);
       if (p === '/register') setAuthViewMode('register');
       else if (p === '/forgot-password') setAuthViewMode('forgot');
       else if (p === '/reset-password') setAuthViewMode('reset');
       else if (p === '/verify-email') setAuthViewMode('verify');
+      else if (p === '/auth/action' || p === '/__/auth/action') setAuthViewMode('action');
       else setAuthViewMode('login');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Detect Firebase password reset action URL (?mode=resetPassword&oobCode=...)
+  // Normalize active Firebase email action URL while PRESERVING mode, oobCode, apiKey, continueUrl, and lang
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const mode = params.get('mode');
-      const code = params.get('oobCode');
-      if (mode === 'resetPassword' && code) {
-        setOobCode(code);
-        setAuthViewMode('reset');
-        setAuthPath('/reset-password');
-        window.history.replaceState({}, '', '/reset-password');
+    if (typeof window === 'undefined') return;
+    if (actionParams.status === 'none') return;
+    const targetPath =
+      actionParams.status === 'valid' && actionParams.mode === 'resetPassword'
+        ? '/reset-password'
+        : '/auth/action';
+    const preserved = buildPreservedActionUrl(targetPath, actionParams);
+    if (`${window.location.pathname}${window.location.search}` !== preserved) {
+      try {
+        window.history.replaceState({}, '', preserved);
+      } catch {
+        // sandboxed iframe may restrict history manipulation
       }
-    } catch {
-      // ignore
     }
-  }, []);
+  }, [actionParams]);
 
   // Firebase Auth listener only — Sign-in card renders IMMEDIATELY without waiting on Firebase, Firestore, Gemini, or APIs
   useEffect(() => {
@@ -125,6 +173,14 @@ export default function App() {
             undefined,
             user ? (user.emailVerified ? 'signed-in-verified' : 'signed-in-unverified') : 'unauthenticated'
           );
+          const liveAction = parseEmailActionParams(window.location.search, window.location.pathname);
+          const actionActive = liveAction.status !== 'none';
+
+          if (actionActive) {
+            // Never redirect away or strip query params during an active email verification/reset/recovery link
+            return;
+          }
+
           if (user) {
             if (!user.emailVerified) {
               setAuthViewMode('verify');
@@ -141,7 +197,9 @@ export default function App() {
               window.location.pathname === '/login' ||
               window.location.pathname === '/register' ||
               window.location.pathname === '/forgot-password' ||
-              window.location.pathname === '/verify-email'
+              window.location.pathname === '/verify-email' ||
+              window.location.pathname === '/auth/action' ||
+              window.location.pathname === '/__/auth/action'
             ) {
               try {
                 window.history.replaceState({}, '', '/dashboard');
@@ -156,7 +214,7 @@ export default function App() {
               p === '/login' ||
               p === '/register' ||
               p === '/forgot-password' ||
-              p === '/reset-password';
+              isEmailActionPath(p);
             if (!allowedPublic) {
               try {
                 window.history.replaceState({}, '', '/login');
@@ -224,15 +282,21 @@ export default function App() {
   }, [navigateAuthPath]);
 
   // 1. Mandatory full-page Auth gate — rendered IMMEDIATELY on frame 1 (never stuck on SplashScreen)
-  const isResetWithCode = authPath === '/reset-password' && Boolean(oobCode);
-  if (!firebaseUser || !firebaseUser.emailVerified || isResetWithCode) {
+  const hasActiveAction = actionParams.status !== 'none';
+  const isResetWithCode =
+    actionParams.status === 'valid' &&
+    actionParams.mode === 'resetPassword' &&
+    Boolean(oobCode);
+  if (!firebaseUser || !firebaseUser.emailVerified || isResetWithCode || hasActiveAction) {
     const effectiveMode: AuthViewMode = isResetWithCode
       ? 'reset'
-      : firebaseUser && !firebaseUser.emailVerified
-        ? 'verify'
-        : authViewMode === 'verify'
-          ? 'login'
-          : authViewMode;
+      : hasActiveAction
+        ? 'action'
+        : firebaseUser && !firebaseUser.emailVerified
+          ? 'verify'
+          : authViewMode === 'verify'
+            ? 'login'
+            : authViewMode;
 
     return (
       <ErrorBoundary>
@@ -242,8 +306,9 @@ export default function App() {
           onModeChange={(next) => navigateAuthPath(next, false)}
           user={firebaseUser}
           oobCode={oobCode}
+          actionParams={actionParams}
           configError={authConfigError}
-          onClearOobCode={() => setOobCode(null)}
+          onClearOobCode={clearActionParams}
           onAuthenticated={handleAuthenticatedSuccess}
           fullPage
         />
@@ -251,32 +316,14 @@ export default function App() {
     );
   }
 
-  // 2. Authenticated & Verified Dashboard (lazy-loaded only after sign-in)
+  // 2. Authenticated & Verified Dashboard (tool routes are code-split lazily inside AuthenticatedApp)
   return (
     <ErrorBoundary>
-      <Suspense
-        fallback={
-          <>
-            <LabBackground staticFallback={performanceMode} />
-            <SplashScreen
-              visible={true}
-              checks={[
-                { label: 'Firebase Configuration', status: FIREBASE_INIT_STATUS.ok ? 'ok' : 'warn' },
-                { label: 'Authentication Listener', status: 'ok' },
-                { label: 'Loading Research Workspace', status: 'checking' },
-              ]}
-              onDismiss={() => {}}
-              dismissLabel="Loading..."
-            />
-          </>
-        }
-      >
-        <AuthenticatedApp
-          firebaseUser={firebaseUser}
-          onSignOut={handleSignOut}
-          onNavigateAuth={navigateAuthPath}
-        />
-      </Suspense>
+      <AuthenticatedApp
+        firebaseUser={firebaseUser}
+        onSignOut={handleSignOut}
+        onNavigateAuth={navigateAuthPath}
+      />
     </ErrorBoundary>
   );
 }

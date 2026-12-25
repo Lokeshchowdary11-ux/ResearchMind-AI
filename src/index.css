@@ -8,29 +8,42 @@
 }
 
 :root {
-  /* Adjustable Glassmorphism Tokens (updated dynamically by Appearance settings) */
-  --glass-blur: 20px;
-  --glass-alpha: 0.72;
-  --glass-alpha-strong: 0.84;
-  --glass-alpha-subtle: 0.56;
+  /* True 3D Transparent Glassmorphism Tokens (updated dynamically by Appearance settings) */
+  --glass-blur: 16px;
+  --glass-alpha: 0.18;
+  --glass-alpha-strong: 0.28;
+  --glass-alpha-subtle: 0.12;
+  --glass-reflection-opacity: 0.55;
 
   /* Fluid adaptive typography & spacing via clamp() */
   --fs-display: clamp(1.375rem, 1.1rem + 1.1vw, 2.35rem);
   --fs-h1: clamp(1.125rem, 1rem + 0.55vw, 1.55rem);
   --fs-h2: clamp(0.975rem, 0.92rem + 0.25vw, 1.15rem);
   --fs-body: clamp(0.84rem, 0.82rem + 0.12vw, 0.975rem);
-  --pad-page: clamp(0.75rem, 0.55rem + 1vw, 1.75rem);
+  --pad-page: clamp(0.75rem, 0.55rem + 1vw, 1.5rem);
   --pad-card: clamp(0.9rem, 0.7rem + 0.65vw, 1.5rem);
-  --gap-grid: clamp(0.75rem, 0.55rem + 0.55vw, 1.35rem);
+  --gap-grid: clamp(0.75rem, 0.55rem + 0.55vw, 1.25rem);
 
-  /* Light Theme Surface & Accent Lighting */
-  --surface-canvas: #eef4fb;
-  --surface-glass-bg: rgba(255, 255, 255, var(--glass-alpha));
-  --surface-glass-strong: rgba(255, 255, 255, var(--glass-alpha-strong));
-  --surface-glass-subtle: rgba(248, 251, 255, var(--glass-alpha-subtle));
-  --surface-glass-border: rgba(255, 255, 255, 0.72);
-  --surface-glass-hairline: rgba(15, 23, 42, 0.1);
-  --surface-glass-shadow: 0 10px 32px rgba(30, 58, 138, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  /* Light Theme Translucent Frosted Glass */
+  --surface-canvas: #dce7f7;
+  --surface-glass-bg: rgba(244, 249, 255, var(--glass-alpha));
+  --surface-glass-strong: rgba(248, 251, 255, var(--glass-alpha-strong));
+  --surface-glass-subtle: rgba(255, 255, 255, var(--glass-alpha-subtle));
+  --surface-glass-input: rgba(255, 255, 255, 0.42);
+  --surface-glass-border: rgba(255, 255, 255, 0.42);
+  --surface-glass-hairline: rgba(15, 23, 42, 0.12);
+  --surface-glass-glow-cyan: rgba(6, 182, 212, 0.22);
+  --surface-glass-glow-violet: rgba(139, 92, 246, 0.18);
+  --surface-glass-shadow:
+    0 14px 40px -10px rgba(15, 23, 42, 0.18),
+    0 4px 14px -4px rgba(6, 182, 212, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.22);
+  --surface-glass-shadow-hover:
+    0 20px 48px -10px rgba(15, 23, 42, 0.24),
+    0 0 0 1px rgba(6, 182, 212, 0.34),
+    0 6px 24px -6px rgba(139, 92, 246, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 
   --accent-blue: 59 130 246;
   --accent-cyan: 6 182 212;
@@ -38,13 +51,29 @@
 }
 
 .dark {
-  --surface-canvas: #060b19;
-  --surface-glass-bg: rgba(13, 21, 39, var(--glass-alpha));
-  --surface-glass-strong: rgba(11, 18, 34, var(--glass-alpha-strong));
-  --surface-glass-subtle: rgba(17, 27, 49, var(--glass-alpha-subtle));
-  --surface-glass-border: rgba(148, 163, 184, 0.2);
-  --surface-glass-hairline: rgba(148, 163, 184, 0.16);
-  --surface-glass-shadow: 0 12px 38px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --surface-canvas: #040814;
+  --surface-glass-bg: rgba(8, 15, 32, var(--glass-alpha));
+  --surface-glass-strong: rgba(8, 15, 32, var(--glass-alpha-strong));
+  --surface-glass-subtle: rgba(10, 20, 44, var(--glass-alpha-subtle));
+  --surface-glass-input: rgba(8, 15, 32, 0.36);
+  --surface-glass-border: rgba(255, 255, 255, 0.15);
+  --surface-glass-hairline: rgba(255, 255, 255, 0.11);
+  --surface-glass-glow-cyan: rgba(6, 182, 212, 0.26);
+  --surface-glass-glow-violet: rgba(139, 92, 246, 0.22);
+  --surface-glass-shadow:
+    0 18px 46px -12px rgba(0, 4, 18, 0.62),
+    0 0 26px -14px rgba(6, 182, 212, 0.35),
+    0 0 28px -16px rgba(139, 92, 246, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(139, 92, 246, 0.12),
+    inset 1px 0 0 rgba(6, 182, 212, 0.12);
+  --surface-glass-shadow-hover:
+    0 24px 58px -12px rgba(0, 4, 18, 0.72),
+    0 0 0 1px rgba(6, 182, 212, 0.42),
+    0 0 34px -10px rgba(6, 182, 212, 0.32),
+    0 0 34px -14px rgba(139, 92, 246, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(139, 92, 246, 0.2);
 }
 
 @layer base {
@@ -184,54 +213,260 @@
   100% { transform: translate3d(-4vw, -6vh, 0) scale(1.1); }
 }
 
-/* Frosted Glass Surface System (16px-24px blur adjustable via --glass-blur) */
+/* True 3D Transparent Glassmorphism Surface System (scoped to authenticated .glass-shell) */
+.glass-stage-3d {
+  perspective: 1400px;
+  perspective-origin: 50% 35%;
+}
+
 .glass-card {
-  background: var(--surface-glass-bg);
-  backdrop-filter: blur(var(--glass-blur)) saturate(145%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+  position: relative;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, calc(0.11 * var(--glass-reflection-opacity))) 0%,
+      rgba(255, 255, 255, 0.02) 38%,
+      rgba(6, 182, 212, calc(0.05 * var(--glass-reflection-opacity))) 72%,
+      rgba(139, 92, 246, calc(0.07 * var(--glass-reflection-opacity))) 100%
+    ),
+    var(--surface-glass-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(165%);
   border: 1px solid var(--surface-glass-border);
   box-shadow: var(--surface-glass-shadow);
+  border-radius: 1.25rem;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    135deg,
+    rgba(6, 182, 212, 0.38) 0%,
+    rgba(255, 255, 255, 0.14) 36%,
+    rgba(255, 255, 255, 0.03) 64%,
+    rgba(139, 92, 246, 0.36) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: calc(0.75 * var(--glass-reflection-opacity));
+  transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-interactive:hover {
+  transform: translate3d(0, -3px, 8px);
+  box-shadow: var(--surface-glass-shadow-hover);
+  border-color: rgba(6, 182, 212, 0.42);
+}
+
+.glass-interactive:hover::before {
+  opacity: 1;
 }
 
 .glass-panel {
-  background: var(--surface-glass-strong);
-  backdrop-filter: blur(var(--glass-blur)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(155%);
-  border-color: var(--surface-glass-hairline);
+  position: relative;
+  background:
+    linear-gradient(
+      160deg,
+      rgba(255, 255, 255, calc(0.09 * var(--glass-reflection-opacity))) 0%,
+      rgba(6, 182, 212, 0.03) 50%,
+      rgba(139, 92, 246, 0.05) 100%
+    ),
+    var(--surface-glass-strong);
+  backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  border-color: var(--surface-glass-border);
+  box-shadow: var(--surface-glass-shadow);
 }
 
 .glass-modal {
-  background: var(--surface-glass-strong);
-  backdrop-filter: blur(max(20px, var(--glass-blur))) saturate(165%);
-  -webkit-backdrop-filter: blur(max(20px, var(--glass-blur))) saturate(165%);
+  position: relative;
+  background:
+    linear-gradient(
+      150deg,
+      rgba(255, 255, 255, calc(0.12 * var(--glass-reflection-opacity))) 0%,
+      rgba(6, 182, 212, 0.04) 55%,
+      rgba(139, 92, 246, 0.06) 100%
+    ),
+    rgba(244, 249, 255, max(0.72, var(--glass-alpha-strong)));
+  backdrop-filter: blur(max(20px, var(--glass-blur))) saturate(180%);
+  -webkit-backdrop-filter: blur(max(20px, var(--glass-blur))) saturate(180%);
   border: 1px solid var(--surface-glass-border);
-  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 1.5rem;
+  box-shadow:
+    0 30px 76px -14px rgba(2, 6, 23, 0.5),
+    0 0 40px -16px rgba(6, 182, 212, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.dark .glass-modal {
+  background:
+    linear-gradient(
+      150deg,
+      rgba(255, 255, 255, calc(0.1 * var(--glass-reflection-opacity))) 0%,
+      rgba(6, 182, 212, 0.04) 55%,
+      rgba(139, 92, 246, 0.06) 100%
+    ),
+    rgba(8, 15, 32, max(0.58, var(--glass-alpha-strong)));
 }
 
 .glass-subtle {
   background: var(--surface-glass-subtle);
-  border: 1px solid var(--surface-glass-hairline);
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.7)) saturate(145%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.7)) saturate(145%);
+  border: 1px solid var(--surface-glass-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Upgrade legacy solid card surfaces cleanly inside glass app shell */
+.glass-subtle:hover {
+  border-color: rgba(6, 182, 212, 0.38);
+}
+
+.glass-glow-off .glass-card::before {
+  opacity: 0 !important;
+}
+
+.glass-glow-off .glass-card,
+.glass-glow-off .glass-panel {
+  box-shadow: 0 10px 28px -10px rgba(0, 4, 18, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Lightweight rendering mode for battery saver / low-end / reduced motion */
+.glass-lite .glass-card,
+.glass-lite .glass-panel,
+.glass-lite .glass-subtle {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transform: none !important;
+}
+.glass-lite .glass-card::before {
+  display: none;
+}
+
+/* Universal translucent 3D glass upgrade for ALL authenticated interior modules (never touches Login/Auth) */
 .glass-shell section.bg-white,
-.glass-shell div.bg-white,
+.glass-shell article.bg-white,
 .glass-shell aside.bg-white,
-.glass-shell form.bg-white {
+.glass-shell form.bg-white,
+.glass-shell div.bg-white,
+.glass-shell main .bg-white,
+.glass-shell main .bg-white\/80,
+.glass-shell main .bg-white\/90,
+.glass-shell main .bg-white\/95 {
   background-color: var(--surface-glass-bg) !important;
-  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  border-color: var(--surface-glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  border-color: var(--surface-glass-border) !important;
+  box-shadow: var(--surface-glass-shadow);
 }
 
 .dark .glass-shell section.dark\:bg-slate-900,
-.dark .glass-shell div.dark\:bg-slate-900,
+.dark .glass-shell article.dark\:bg-slate-900,
 .dark .glass-shell aside.dark\:bg-slate-900,
-.dark .glass-shell form.dark\:bg-slate-900 {
+.dark .glass-shell form.dark\:bg-slate-900,
+.dark .glass-shell div.dark\:bg-slate-900,
+.dark .glass-shell main .dark\:bg-slate-900,
+.dark .glass-shell main .dark\:bg-slate-900\/80,
+.dark .glass-shell main .dark\:bg-slate-900\/90,
+.dark .glass-shell main .dark\:bg-slate-900\/95,
+.dark .glass-shell section.dark\:bg-slate-950,
+.dark .glass-shell div.dark\:bg-slate-950,
+.dark .glass-shell main .dark\:bg-slate-950 {
   background-color: var(--surface-glass-bg) !important;
-  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  border-color: var(--surface-glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  border-color: var(--surface-glass-border) !important;
+  box-shadow: var(--surface-glass-shadow);
+}
+
+/* Soften opaque nested neutral wells/cards inside authenticated modules */
+.glass-shell main div.bg-slate-50,
+.glass-shell main section.bg-slate-50,
+.glass-shell main div.bg-slate-100,
+.glass-shell main table thead {
+  background-color: var(--surface-glass-subtle) !important;
+  border-color: var(--surface-glass-hairline) !important;
+}
+
+.dark .glass-shell main div.dark\:bg-slate-800,
+.dark .glass-shell main section.dark\:bg-slate-800,
+.dark .glass-shell main div.dark\:bg-slate-800\/70,
+.dark .glass-shell main div.dark\:bg-slate-800\/60,
+.dark .glass-shell main div.dark\:bg-slate-800\/50,
+.dark .glass-shell main div.dark\:bg-slate-900\/60,
+.dark .glass-shell main div.dark\:bg-slate-900\/50,
+.dark .glass-shell main div.dark\:bg-slate-950\/50,
+.dark .glass-shell main div.dark\:bg-slate-950\/40,
+.dark .glass-shell main div.dark\:bg-slate-950\/60,
+.dark .glass-shell main button.dark\:bg-slate-800,
+.dark .glass-shell main button.dark\:bg-slate-800\/70,
+.dark .glass-shell main button.dark\:bg-slate-900 {
+  background-color: var(--surface-glass-subtle) !important;
+  border-color: var(--surface-glass-border) !important;
+}
+
+.glass-shell main button.bg-white,
+.glass-shell main button.bg-slate-50,
+.glass-shell main button.bg-slate-100 {
+  background-color: var(--surface-glass-subtle) !important;
+  border-color: var(--surface-glass-border) !important;
+}
+
+/* Razor-sharp translucent form inputs, textareas, and selects inside workspace */
+.glass-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(.bg-transparent),
+.glass-shell textarea,
+.glass-shell select {
+  background-color: var(--surface-glass-input) !important;
+  border-color: var(--surface-glass-border) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.glass-shell select option {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+.dark .glass-shell select option {
+  background-color: #0a1428;
+  color: #f1f5f9;
+}
+
+/* Keep scientific chart tooltips legible in frosted glass */
+.glass-shell .recharts-default-tooltip {
+  background: rgba(248, 251, 255, 0.88) !important;
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.25) !important;
+}
+.dark .glass-shell .recharts-default-tooltip {
+  background: rgba(8, 15, 32, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #f1f5f9 !important;
+}
+
+/* Optical text clarity over moving cinematic backdrops */
+.dark .glass-shell h1,
+.dark .glass-shell h2 {
+  text-shadow: 0 1px 16px rgba(2, 6, 23, 0.55);
 }
 
 /* Container-query adaptive helper */

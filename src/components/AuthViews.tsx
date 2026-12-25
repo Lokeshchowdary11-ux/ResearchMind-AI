@@ -19,10 +19,7 @@ import {
 } from 'firebase/auth';
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
-  Copy,
-  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -41,20 +38,33 @@ import {
   formatFirebaseAuthError,
   googleProvider,
   isEmbeddedInIframe,
-  isRecoverableGoogleAuthError,
   logAuthDebugEvent,
 } from '../lib/firebase';
+import {
+  buildActionCodeSettings,
+  executeRecoverEmailAction,
+  executeVerifyEmailAction,
+  validateContinueUrl,
+  type ParsedEmailAction,
+} from '../lib/emailActionHandler';
+import {
+  notifyEmailVerifiedViaServer,
+  notifyPasswordChangedViaServer,
+  sendPasswordResetViaServer,
+  sendVerificationEmailViaServer,
+} from '../lib/emailClient';
 import { BrandLogoMark } from './BrandLogo';
 import { DeveloperCredit } from './DeveloperCredit';
 import { LegalModal, type LegalDocKind } from './LegalModals';
 
-export type AuthViewMode = 'login' | 'register' | 'forgot' | 'verify' | 'reset';
+export type AuthViewMode = 'login' | 'register' | 'forgot' | 'verify' | 'reset' | 'action';
 
 interface AuthViewsProps {
   mode: AuthViewMode;
   onModeChange: (mode: AuthViewMode) => void;
   user: User | null;
   oobCode?: string | null;
+  actionParams?: ParsedEmailAction | null;
   configError?: string | null;
   onAuthenticated: () => void;
   onClearOobCode?: () => void;
@@ -88,6 +98,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   onModeChange,
   user,
   oobCode,
+  actionParams,
   configError,
   onAuthenticated,
   onClearOobCode,
@@ -104,13 +115,10 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
   const [notice, setNotice] = useState('');
-  const [copiedHost, setCopiedHost] = useState(false);
   const [legalModal, setLegalModal] = useState<LegalDocKind>(null);
 
   const inFlightRef = useRef(false);
   const embedded = useMemo(() => isEmbeddedInIframe(), []);
-  const currentHref = typeof window !== 'undefined' ? window.location.href : '/';
-  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
   // Complete pending redirect sign-in if returning from signInWithRedirect
   useEffect(() => {
@@ -152,7 +160,19 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
   const [resetEmail, setResetEmail] = useState<string | null>(null);
   const [resetCodeStatus, setResetCodeStatus] = useState<'checking' | 'valid' | 'invalid'>('checking');
   useEffect(() => {
-    if (mode !== 'reset' || !oobCode || !auth) return;
+    if (mode !== 'reset' || !auth) return;
+    if (actionParams?.status === 'api_key_mismatch') {
+      setResetCodeStatus('invalid');
+      setErrorCode('auth/invalid-api-key');
+      setError('This action link belongs to a different Firebase project configuration.');
+      return;
+    }
+    if (!oobCode) {
+      setResetCodeStatus('invalid');
+      setErrorCode('auth/invalid-action-code');
+      setError('This password reset link is missing its action code. Request a fresh reset email.');
+      return;
+    }
     let active = true;
     setResetCodeStatus('checking');
     verifyPasswordResetCode(auth, oobCode)
@@ -171,22 +191,117 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     return () => {
       active = false;
     };
-  }, [mode, oobCode]);
+  }, [mode, oobCode, actionParams?.status]);
+
+  // Execute verifyEmail / recoverEmail / invalid-mode action links once (StrictMode-safe)
+  const [actionState, setActionState] = useState<'checking' | 'verified' | 'recovered' | 'error'>('checking');
+  const [actionEmail, setActionEmail] = useState<string | null>(null);
+  const [actionPrevEmail, setActionPrevEmail] = useState<string | null>(null);
+  const executedActionKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'action') return;
+    if (!actionParams || actionParams.status === 'none') {
+      setActionState('error');
+      setErrorCode('auth/invalid-action-code');
+      setError('No valid email action parameters were found in this link.');
+      return;
+    }
+    if (actionParams.status === 'invalid_mode') {
+      setActionState('error');
+      setErrorCode('invalid-mode');
+      setError('This email action link is missing or specifies an unsupported mode. Request a fresh verification or password reset email.');
+      return;
+    }
+    if (actionParams.status === 'missing_code') {
+      setActionState('error');
+      setErrorCode('auth/missing-oob-code');
+      setError('This email action link is incomplete (missing verification code). Request a fresh email and open the full link.');
+      return;
+    }
+    if (actionParams.status === 'api_key_mismatch') {
+      setActionState('error');
+      setErrorCode('auth/invalid-api-key');
+      setError('This email action link does not match the active Firebase project configuration.');
+      return;
+    }
+    if (!auth) {
+      setActionState('error');
+      setError('Authentication service is unavailable. Please retry shortly.');
+      return;
+    }
+    const code = actionParams.oobCode;
+    const actionMode = actionParams.mode;
+    if (!code || (actionMode !== 'verifyEmail' && actionMode !== 'recoverEmail')) {
+      setActionState('error');
+      setErrorCode('invalid-mode');
+      setError('This email action link uses an unsupported mode.');
+      return;
+    }
+
+    const dedupeKey = `${actionMode}:${code.length}:${code.slice(0, 6)}`;
+    if (executedActionKeyRef.current === dedupeKey) return;
+    executedActionKeyRef.current = dedupeKey;
+
+    let active = true;
+    setActionState('checking');
+    setError('');
+    setErrorCode('');
+    setNotice('');
+
+    if (actionMode === 'verifyEmail') {
+      executeVerifyEmailAction(auth, code)
+        .then((res) => {
+          if (!active) return;
+          setActionEmail(res.email);
+          setActionState('verified');
+          if (auth?.currentUser?.emailVerified) {
+            void notifyEmailVerifiedViaServer(auth.currentUser);
+          }
+          logAuthDebugEvent('email_action_verify_success', undefined, res.tokenRefreshed ? 'token-refreshed' : 'verified');
+          setNotice('Your email address has been verified.');
+        })
+        .catch((err) => {
+          if (!active) return;
+          const errC = extractAuthErrorCode(err);
+          logAuthDebugEvent('email_action_verify_error', errC || 'unknown');
+          setActionState('error');
+          setErrorCode(errC);
+          setError(formatFirebaseAuthError(err));
+        });
+    } else if (actionMode === 'recoverEmail') {
+      executeRecoverEmailAction(auth, code)
+        .then((res) => {
+          if (!active) return;
+          setActionEmail(res.restoredEmail);
+          setActionPrevEmail(res.previousEmail);
+          setActionState('recovered');
+          logAuthDebugEvent('email_action_recover_success');
+          setNotice('Your account email address has been restored.');
+        })
+        .catch((err) => {
+          if (!active) return;
+          const errC = extractAuthErrorCode(err);
+          logAuthDebugEvent('email_action_recover_error', errC || 'unknown');
+          setActionState('error');
+          setErrorCode(errC);
+          setError(formatFirebaseAuthError(err));
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [mode, actionParams]);
 
   const strength = useMemo(() => getPasswordStrength(password), [password]);
 
-  const handleCopyHostname = async () => {
-    try {
-      await navigator.clipboard.writeText(currentHost);
-      setCopiedHost(true);
-      window.setTimeout(() => setCopiedHost(false), 1800);
-    } catch {
-      // clipboard API may be restricted in iframe
-    }
-  };
-
   const handleGoogleSignIn = async () => {
     if (inFlightRef.current) return;
+    if (!auth) {
+      setError('Authentication service is unavailable. Please try again shortly.');
+      return;
+    }
     inFlightRef.current = true;
     setError('');
     setErrorCode('');
@@ -201,31 +316,25 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     } catch (err) {
       const code = extractAuthErrorCode(err);
       logAuthDebugEvent('google_popup_error', code || 'unknown', embedded ? 'embedded-iframe' : 'standalone-tab');
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          logAuthDebugEvent('google_redirect_fallback', code, embedded ? 'embedded-iframe' : 'standalone-tab');
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const rCode = extractAuthErrorCode(redirectErr);
+          logAuthDebugEvent('google_redirect_error', rCode || 'unknown');
+          setErrorCode(rCode);
+          setError(formatFirebaseAuthError(redirectErr));
+          return;
+        }
+      }
       setErrorCode(code);
       setError(formatFirebaseAuthError(err));
     } finally {
-      setBusy(false);
-      inFlightRef.current = false;
-    }
-  };
-
-  const handleGoogleRedirectSignIn = async () => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    setError('');
-    setErrorCode('');
-    setNotice('Redirecting to Google Sign-In...');
-    setBusy(true);
-    logAuthDebugEvent('google_redirect_start', undefined, embedded ? 'embedded-iframe' : 'standalone-tab');
-    try {
-      await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
-      await signInWithRedirect(auth, googleProvider);
-    } catch (err) {
-      const code = extractAuthErrorCode(err);
-      logAuthDebugEvent('google_redirect_error', code || 'unknown');
-      setErrorCode(code);
-      setError(formatFirebaseAuthError(err));
-      setNotice('');
       setBusy(false);
       inFlightRef.current = false;
     }
@@ -286,10 +395,24 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
       if (fullName.trim()) {
         await updateProfile(cred.user, { displayName: fullName.trim().slice(0, 80) });
       }
-      await sendEmailVerification(cred.user);
-      logAuthDebugEvent('email_register_success');
+      const delivery = await sendVerificationEmailViaServer(cred.user, 'registration');
+      logAuthDebugEvent('email_register_success', undefined, `${delivery.provider}:${delivery.status || 'ok'}`);
       setCooldown(60);
-      setNotice('Verification link sent to your email address. Check your inbox and spam folder.');
+      if (delivery.blockedTestRecipient) {
+        setErrorCode(delivery.errorCode || 'test_recipient_mismatch');
+        setError(delivery.error || 'Test mode only permits sending to the configured Resend account email.');
+      } else if (delivery.ok) {
+        const via =
+          delivery.provider === 'resend'
+            ? delivery.mode === 'test'
+              ? ' via Resend (test mode)'
+              : ' via Resend'
+            : ' via Firebase Authentication';
+        setNotice(`Verification link sent${via}. Check your inbox and spam folder.`);
+      } else {
+        setErrorCode(delivery.errorCode || '');
+        setError(delivery.error || 'Account created, but verification email could not be sent.');
+      }
       onModeChange('verify');
     } catch (err) {
       const code = extractAuthErrorCode(err);
@@ -310,9 +433,30 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     setNotice('');
     setBusy(true);
     try {
-      await sendEmailVerification(auth.currentUser);
+      const delivery = await sendVerificationEmailViaServer(auth.currentUser, 'verification_resend');
+      if (delivery.rateLimited) {
+        setCooldown(delivery.retryAfterSeconds || 60);
+        setError(delivery.error || 'Please wait before requesting another verification email.');
+        return;
+      }
+      if (delivery.blockedTestRecipient) {
+        setErrorCode(delivery.errorCode || 'test_recipient_mismatch');
+        setError(delivery.error || 'Test mode only permits sending to the configured Resend account email.');
+        return;
+      }
+      if (!delivery.ok) {
+        setErrorCode(delivery.errorCode || '');
+        setError(delivery.error || 'Unable to send verification email right now.');
+        return;
+      }
       setCooldown(60);
-      setNotice('Fresh verification email dispatched. Please check your inbox.');
+      const via =
+        delivery.provider === 'resend'
+          ? delivery.mode === 'test'
+            ? ' via Resend (test mode)'
+            : ' via Resend'
+          : ' via Firebase Authentication';
+      setNotice(`Fresh verification email sent${via}. Please check your inbox and spam folder.`);
     } catch (err) {
       setErrorCode(extractAuthErrorCode(err));
       setError(formatFirebaseAuthError(err));
@@ -331,6 +475,12 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     try {
       await reload(auth.currentUser);
       if (auth.currentUser.emailVerified) {
+        try {
+          await auth.currentUser.getIdToken(true);
+        } catch {
+          // proceed with refreshed user state
+        }
+        void notifyEmailVerifiedViaServer(auth.currentUser);
         onAuthenticated();
       } else {
         setNotice('Email is not verified yet. Click the link in your email, then check again.');
@@ -353,12 +503,29 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     setNotice('');
     setBusy(true);
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      const delivery = await sendPasswordResetViaServer(email.trim());
+      if (delivery.rateLimited) {
+        setCooldown(delivery.retryAfterSeconds || 60);
+        setError(delivery.error || 'Please wait before requesting another reset email.');
+        return;
+      }
+      if (delivery.blockedTestRecipient) {
+        setErrorCode(delivery.errorCode || 'test_recipient_mismatch');
+        setError(delivery.error || 'Test mode only permits sending to the configured Resend account email.');
+        return;
+      }
+      setCooldown(60);
+      const via =
+        delivery.provider === 'resend'
+          ? delivery.mode === 'test'
+            ? ' (Resend test mode)'
+            : ' (Resend)'
+          : ' via Firebase Authentication';
+      setNotice(`If an account exists for that email address, a password reset link has been sent${via}.`);
     } catch {
-      // Deliberately return generic message to prevent account enumeration
-    } finally {
       setCooldown(60);
       setNotice('If an account exists for that email address, a password reset link has been sent.');
+    } finally {
       setBusy(false);
       inFlightRef.current = false;
     }
@@ -381,6 +548,7 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
     setErrorCode('');
     try {
       await confirmPasswordReset(auth, oobCode, password);
+      void notifyPasswordChangedViaServer(resetEmail);
       setNotice('Your password has been updated. You can now sign in.');
       setPassword('');
       setConfirmPw('');
@@ -394,10 +562,6 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
       inFlightRef.current = false;
     }
   };
-
-  const showRecoveryPanel =
-    (mode === 'login' || mode === 'register') &&
-    (isRecoverableGoogleAuthError(errorCode) || (embedded && errorCode === ''));
 
   return (
     <div
@@ -424,6 +588,8 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             {mode === 'forgot' && 'Forgot Password'}
             {mode === 'verify' && 'Verify Your Email'}
             {mode === 'reset' && 'Set a New Password'}
+            {mode === 'action' &&
+              (actionParams?.mode === 'recoverEmail' ? 'Email Recovery' : 'Email Action')}
           </h1>
           <p className="mt-1 text-[15px] sm:text-[20px] leading-snug font-normal text-[#C0C8D4]/85">
             {mode === 'login' && 'Sign in to your research workspace'}
@@ -431,6 +597,10 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             {mode === 'forgot' && 'Recover access to your account'}
             {mode === 'verify' && 'Confirm your email to continue'}
             {mode === 'reset' && 'Choose a strong new password'}
+            {mode === 'action' &&
+              (actionParams?.mode === 'recoverEmail'
+                ? 'Restore your account email address'
+                : 'Completing your Firebase verification link')}
           </p>
         </div>
 
@@ -443,57 +613,13 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                   <div className="font-mono text-[10.5px] opacity-80">{errorCode}</div>
                 )}
                 <span className="leading-relaxed">{error || configError}</span>
+                {errorCode === 'test_recipient_mismatch' && (
+                  <p className="pt-1 text-[11px] leading-snug text-rose-200/90">
+                    If this is a previous browser session, click &ldquo;Sign Out &amp; Use Another Account&rdquo; below and sign in with your configured test recipient.
+                  </p>
+                )}
               </div>
             </div>
-          </div>
-        )}
-
-        {showRecoveryPanel && (errorCode ? true : embedded) && (
-          <div
-            className={`rounded-xl border px-3.5 py-2.5 text-[11.5px] space-y-2 ${
-              errorCode
-                ? 'border-amber-400/55 bg-amber-950/45 text-amber-100'
-                : 'border-[#00D9FF]/35 bg-[#0B1728]/75 text-[#C0C8D4]'
-            }`}
-          >
-            <div className="leading-relaxed">
-              {errorCode
-                ? 'Embedded preview iframes or strict popup/cookie policies can interrupt Google Sign-In.'
-                : 'Embedded preview detected. If Google Sign-In is blocked here, open ResearchMind AI in a standalone browser tab.'}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <a
-                href={currentHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white text-[#080F20] font-medium text-[11px] hover:opacity-90"
-              >
-                <ExternalLink className="w-3 h-3" /> Open in Standalone Tab
-              </a>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleGoogleRedirectSignIn}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-current/35 font-medium text-[11px] hover:opacity-80 disabled:opacity-50"
-              >
-                Try Redirect Sign-In
-              </button>
-            </div>
-            {errorCode && currentHost && (
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-current/20 text-[10.5px]">
-                <span className="font-mono truncate" title={currentHost}>
-                  Host: {currentHost}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopyHostname}
-                  className="inline-flex items-center gap-1 shrink-0 font-medium hover:underline"
-                >
-                  {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  {copiedHost ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -730,8 +856,11 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
             <div className="space-y-4 text-xs">
               <div className="rounded-[12px] border border-[#C0C8D4]/20 bg-[#0B1728]/70 p-4 space-y-1.5 text-center">
                 <MailCheck className="w-7 h-7 mx-auto text-[#00D9FF]" />
-                <div className="font-semibold text-white">
-                  {user?.email || email || 'Your email address'}
+                <div className="text-[11px] uppercase tracking-wider text-[#C0C8D4]/70">
+                  Signed in as
+                </div>
+                <div className="font-semibold text-white break-all">
+                  {user?.email || email || 'Unknown'}
                 </div>
                 <div className="text-[#C0C8D4]/80">
                   Status: {user?.emailVerified ? 'Verified' : 'Verification pending'}
@@ -869,6 +998,141 @@ export const AuthViews: React.FC<AuthViewsProps> = ({
                 </>
               )}
             </form>
+          )}
+
+          {/* EMAIL ACTION HANDLER (verifyEmail / recoverEmail / invalid_mode) */}
+          {mode === 'action' && (
+            <div className="space-y-4 text-xs">
+              {actionState === 'checking' && (
+                <div className="rounded-[12px] border border-[#C0C8D4]/20 bg-[#0B1728]/70 p-5 text-center space-y-2">
+                  <RefreshCw className="w-6 h-6 mx-auto text-[#00D9FF] animate-spin" />
+                  <div className="text-[#C0C8D4]">Validating your email link with Firebase...</div>
+                </div>
+              )}
+
+              {actionState === 'verified' && (
+                <div className="space-y-3">
+                  <div className="rounded-[12px] border border-emerald-400/40 bg-emerald-950/35 p-4 text-center space-y-1.5">
+                    <MailCheck className="w-7 h-7 mx-auto text-emerald-300" />
+                    <div className="font-semibold text-white">Email Verified</div>
+                    {actionEmail && <div className="text-[#C0C8D4]">{actionEmail}</div>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const safeContinue = validateContinueUrl(actionParams?.continueUrl);
+                      onClearOobCode?.();
+                      if (auth?.currentUser?.emailVerified) {
+                        onAuthenticated();
+                        return;
+                      }
+                      if (safeContinue && safeContinue.startsWith('/')) {
+                        onModeChange('login');
+                        return;
+                      }
+                      if (safeContinue && typeof window !== 'undefined') {
+                        window.location.assign(safeContinue);
+                        return;
+                      }
+                      onModeChange('login');
+                    }}
+                    className="w-full h-[50px] rounded-[12px] bg-[#155E75] hover:bg-[#196f8a] text-white font-bold text-sm transition-colors"
+                  >
+                    {auth?.currentUser?.emailVerified ? 'Continue to Workspace' : 'Continue to Sign In'}
+                  </button>
+                </div>
+              )}
+
+              {actionState === 'recovered' && (
+                <div className="space-y-3">
+                  <div className="rounded-[12px] border border-[#00D9FF]/35 bg-[#0B1728]/75 p-4 space-y-1.5 text-center">
+                    <ShieldCheck className="w-7 h-7 mx-auto text-[#00D9FF]" />
+                    <div className="font-semibold text-white">Email Address Restored</div>
+                    {actionEmail && (
+                      <div className="text-[#C0C8D4]">
+                        Active email: <strong className="text-white">{actionEmail}</strong>
+                      </div>
+                    )}
+                    {actionPrevEmail && (
+                      <div className="text-[11px] text-[#C0C8D4]/75">
+                        Reverted change from {actionPrevEmail}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[#C0C8D4] leading-relaxed">
+                    If you did not request this email change, we recommend resetting your password right away.
+                  </p>
+                  {actionEmail && (
+                    <button
+                      type="button"
+                      disabled={busy || cooldown > 0}
+                      onClick={async () => {
+                        if (!auth || !actionEmail || inFlightRef.current) return;
+                        inFlightRef.current = true;
+                        setBusy(true);
+                        try {
+                          await sendPasswordResetEmail(
+                            auth,
+                            actionEmail,
+                            buildActionCodeSettings('/login')
+                          );
+                          setCooldown(60);
+                          setNotice('Password reset instructions sent to your restored email address.');
+                        } catch {
+                          setError('Unable to send reset email right now. Use Forgot Password from Sign In.');
+                        } finally {
+                          setBusy(false);
+                          inFlightRef.current = false;
+                        }
+                      }}
+                      className="w-full h-[46px] rounded-[12px] bg-[#155E75] hover:bg-[#196f8a] text-white font-semibold disabled:opacity-60"
+                    >
+                      {cooldown > 0
+                        ? `Reset Email Sent (${cooldown}s)`
+                        : 'Send Password Reset Email'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearOobCode?.();
+                      onModeChange('login');
+                    }}
+                    className="w-full h-[44px] rounded-[12px] border border-[#C0C8D4]/30 bg-[#101C2C]/75 hover:bg-[#16273d]/90 text-white font-medium"
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              )}
+
+              {actionState === 'error' && (
+                <div className="space-y-3">
+                  <p className="text-[#C0C8D4] leading-relaxed">
+                    This link may be expired, incomplete, already used, or opened with an invalid mode. Request a new email below.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearOobCode?.();
+                      onModeChange('forgot');
+                    }}
+                    className="w-full h-[46px] rounded-[12px] bg-[#155E75] hover:bg-[#196f8a] text-white font-semibold"
+                  >
+                    Request New Reset Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearOobCode?.();
+                      onModeChange(user && !user.emailVerified ? 'verify' : 'login');
+                    }}
+                    className="w-full h-[44px] rounded-[12px] border border-[#C0C8D4]/30 bg-[#101C2C]/75 hover:bg-[#16273d]/90 text-white font-medium"
+                  >
+                    {user && !user.emailVerified ? 'Resend Verification Email' : 'Back to Sign In'}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
         {/* Developer Branding & Legal Footer inside Auth Card */}

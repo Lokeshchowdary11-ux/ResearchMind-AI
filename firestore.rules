@@ -59,7 +59,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'photoURL', 500)
         && isValidOptionalString(data, 'bio', 300)
         && (!( 'themeMode' in data) || data.themeMode in ['light', 'dark', 'system'])
-        && (!( 'backgroundTheme' in data) || data.backgroundTheme in ['neural', 'scientific', 'data', 'knowledge', 'cosmic', 'minimal'])
+        && (!( 'backgroundTheme' in data) || data.backgroundTheme in ['neural', 'scientific', 'data', 'knowledge', 'cosmic', 'minimal', 'lab_ai', 'lab_molecular', 'lab_supercomputer', 'lab_holographic', 'lab_library', 'lab_space'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

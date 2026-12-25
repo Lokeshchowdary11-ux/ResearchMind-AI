@@ -39,6 +39,35 @@ function safeId(raw: string): string {
   return cleaned || `id_${Date.now()}`;
 }
 
+export const ALLOWED_THEME_MODES: ReadonlySet<ThemeMode> = new Set([
+  'light',
+  'dark',
+  'system',
+]);
+
+export const ALLOWED_BACKGROUND_THEMES: ReadonlySet<BackgroundThemeId> = new Set([
+  'neural',
+  'scientific',
+  'data',
+  'knowledge',
+  'cosmic',
+  'minimal',
+  'lab_ai',
+  'lab_molecular',
+  'lab_supercomputer',
+  'lab_holographic',
+  'lab_library',
+  'lab_space',
+]);
+
+function sanitizeThemeMode(value?: ThemeMode): ThemeMode {
+  return value && ALLOWED_THEME_MODES.has(value) ? value : 'system';
+}
+
+function sanitizeBackgroundTheme(value?: BackgroundThemeId): BackgroundThemeId {
+  return value && ALLOWED_BACKGROUND_THEMES.has(value) ? value : 'lab_ai';
+}
+
 export async function ensureUserProfileInFirestore(
   user: User,
   prefs?: { themeMode?: ThemeMode; backgroundTheme?: BackgroundThemeId }
@@ -46,37 +75,54 @@ export async function ensureUserProfileInFirestore(
   if (!user.emailVerified) return; // Enforce verified-email rule client-side too
   const profilePath = `users/${user.uid}`;
   const privatePath = `users/${user.uid}/private/info`;
+  const displayName = (user.displayName || user.email?.split('@')[0] || 'Researcher').slice(0, 80);
+  const safeThemeMode = sanitizeThemeMode(prefs?.themeMode);
+  const safeBgTheme = sanitizeBackgroundTheme(prefs?.backgroundTheme);
 
   try {
     const profileRef = doc(db, 'users', user.uid);
     const snap = await getDoc(profileRef);
-    const displayName = (user.displayName || user.email?.split('@')[0] || 'Researcher').slice(0, 80);
-
     if (!snap.exists()) {
       await setDoc(profileRef, {
         ownerId: user.uid,
         displayName,
         ...(user.photoURL ? { photoURL: user.photoURL.slice(0, 500) } : {}),
-        themeMode: prefs?.themeMode ?? 'system',
-        backgroundTheme: prefs?.backgroundTheme ?? 'neural',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-    const privSnap = await getDoc(privateRef);
-    if (!privSnap.exists() && user.email) {
-      await setDoc(privateRef, {
-        ownerId: user.uid,
-        email: user.email.slice(0, 160),
-        emailVerified: Boolean(user.emailVerified),
+        themeMode: safeThemeMode,
+        backgroundTheme: safeBgTheme,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `${profilePath} / ${privatePath}`);
+    handleFirestoreError(error, OperationType.WRITE, profilePath);
+  }
+
+  const normalizedEmail = user.email?.trim().toLowerCase().slice(0, 160) || '';
+  if (normalizedEmail.length < 3) return;
+
+  try {
+    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+    const privSnap = await getDoc(privateRef);
+    if (!privSnap.exists()) {
+      await setDoc(privateRef, {
+        ownerId: user.uid,
+        email: normalizedEmail,
+        emailVerified: Boolean(user.emailVerified),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existing = privSnap.data() as { email?: string; emailVerified?: boolean };
+      if (existing.email !== normalizedEmail || Boolean(existing.emailVerified) !== Boolean(user.emailVerified)) {
+        await updateDoc(privateRef, {
+          email: normalizedEmail,
+          emailVerified: Boolean(user.emailVerified),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, privatePath);
   }
 }
 
@@ -94,13 +140,29 @@ export async function updateUserProfilePrefs(
   const path = `users/${user.uid}`;
   try {
     const profileRef = doc(db, 'users', user.uid);
-    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    if (updates.displayName !== undefined) payload.displayName = updates.displayName.trim().slice(0, 80) || 'Researcher';
-    if (updates.bio !== undefined) payload.bio = updates.bio.trim().slice(0, 300);
-    if (updates.photoURL !== undefined) payload.photoURL = updates.photoURL.slice(0, 500);
-    if (updates.themeMode !== undefined) payload.themeMode = updates.themeMode;
-    if (updates.backgroundTheme !== undefined) payload.backgroundTheme = updates.backgroundTheme;
-    await updateDoc(profileRef, payload);
+    const snap = await getDoc(profileRef);
+    const fields: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.displayName !== undefined) fields.displayName = updates.displayName.trim().slice(0, 80) || 'Researcher';
+    if (updates.bio !== undefined) fields.bio = updates.bio.trim().slice(0, 300);
+    if (updates.photoURL !== undefined) fields.photoURL = updates.photoURL.slice(0, 500);
+    if (updates.themeMode !== undefined) fields.themeMode = sanitizeThemeMode(updates.themeMode);
+    if (updates.backgroundTheme !== undefined) fields.backgroundTheme = sanitizeBackgroundTheme(updates.backgroundTheme);
+
+    if (!snap.exists()) {
+      const fallbackName = (user.displayName || user.email?.split('@')[0] || 'Researcher').slice(0, 80);
+      await setDoc(profileRef, {
+        ownerId: user.uid,
+        displayName: fallbackName,
+        ...(user.photoURL ? { photoURL: user.photoURL.slice(0, 500) } : {}),
+        themeMode: 'system',
+        backgroundTheme: 'lab_ai',
+        ...fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(profileRef, fields);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

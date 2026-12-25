@@ -1,12 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { THREE_D_THEMES, type AppRoute, type AppearanceSettings, type BackgroundThemeId } from '../types';
-import { ResearchLab3D } from './ResearchLab3D';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+import {
+  CINEMATIC_SCENES,
+  CINEMATIC_VIDEO_SRC,
+  THREE_D_THEMES,
+  type AppRoute,
+  type AppearanceSettings,
+  type BackgroundThemeId,
+} from '../types';
+import { lazyNamed } from '../lib/lazyRetry';
+
+const ResearchLab3D = lazyNamed(() => import('./ResearchLab3D'), 'ResearchLab3D');
 
 interface ResearchBackgroundProps {
   appearance: AppearanceSettings;
   activeRoute: AppRoute;
   isDark: boolean;
   isAgentActive?: boolean;
+  onActiveSceneChange?: (sceneIndex: number) => void;
 }
 
 interface NodePt {
@@ -67,13 +77,56 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
   activeRoute,
   isDark,
   isAgentActive = false,
+  onActiveSceneChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const parallaxRef = useRef<HTMLDivElement | null>(null);
   const mouseRef = useRef({ x: 0.5, y: 0.5, active: false });
+  const prevSceneIdxRef = useRef<number>(appearance.videoSceneIndex ?? 0);
+  const lastReportedSceneRef = useRef<number>(-1);
+  const onActiveSceneChangeRef = useRef(onActiveSceneChange);
+  onActiveSceneChangeRef.current = onActiveSceneChange;
+
   const [fallback2D, setFallback2D] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [prefersReducedMedia, setPrefersReducedMedia] = useState<boolean>(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReducedMedia(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const clampedSceneIndex = Math.max(
+    0,
+    Math.min(CINEMATIC_SCENES.length - 1, Math.round(appearance.videoSceneIndex ?? 0))
+  );
+  const activeScene = CINEMATIC_SCENES[clampedSceneIndex] ?? CINEMATIC_SCENES[0];
+  const videoAllowed =
+    Boolean(appearance.videoEnabled) &&
+    !appearance.customBgDataUrl &&
+    !appearance.batterySaver &&
+    !appearance.performanceMode &&
+    !appearance.reducedMotionOverride &&
+    !prefersReducedMedia &&
+    appearance.animationsEnabled &&
+    !videoError;
+
+  const wantsStaticPoster =
+    Boolean(appearance.videoEnabled) &&
+    !appearance.customBgDataUrl &&
+    !videoAllowed;
 
   const resolvedTheme = resolveContextTheme(appearance.backgroundTheme, activeRoute, appearance.autoContextBg);
   const wants3D =
+    !videoAllowed &&
+    !wantsStaticPoster &&
     THREE_D_THEMES.includes(resolvedTheme) &&
     appearance.enable3D &&
     !appearance.batterySaver &&
@@ -101,7 +154,90 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
   }, [appearance.backgroundTheme, appearance.enable3D]);
 
   useEffect(() => {
-    if (!appearance.mouseInteraction || wants3D) return;
+    if (appearance.videoEnabled) {
+      setVideoError(false);
+    }
+  }, [appearance.videoEnabled]);
+
+  // Synchronize video playback rate, pause/resume, tab visibility, and unmount cleanup
+  useEffect(() => {
+    if (!videoAllowed) {
+      setVideoReady(false);
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+
+    const rate = Math.min(2.0, Math.max(0.25, Number(appearance.videoPlaybackRate) || 1.0));
+    video.playbackRate = rate;
+
+    const syncPlayState = () => {
+      if (appearance.videoPaused || document.hidden) {
+        video.pause();
+      } else {
+        const p = video.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            // Autoplay may be deferred until interaction in strict browsers; poster remains visible.
+          });
+        }
+      }
+    };
+
+    syncPlayState();
+    document.addEventListener('visibilitychange', syncPlayState);
+
+    return () => {
+      document.removeEventListener('visibilitychange', syncPlayState);
+    };
+  }, [videoAllowed, appearance.videoPaused, appearance.videoPlaybackRate]);
+
+  // Release video decoder resources when video layer unmounts or is disabled
+  useEffect(() => {
+    if (!videoAllowed) return;
+    const video = videoRef.current;
+    return () => {
+      if (!video) return;
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore cleanup errors
+      }
+    };
+  }, [videoAllowed]);
+
+  // Seek immediately when the user chooses a scene
+  useEffect(() => {
+    if (!videoAllowed) {
+      prevSceneIdxRef.current = clampedSceneIndex;
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+    if (prevSceneIdxRef.current !== clampedSceneIndex || !appearance.videoAutoRotate) {
+      const target = CINEMATIC_SCENES[clampedSceneIndex]?.startSec ?? 0;
+      const seekNow = () => {
+        try {
+          if (Math.abs(video.currentTime - target) > 0.6 || prevSceneIdxRef.current !== clampedSceneIndex) {
+            video.currentTime = target;
+          }
+        } catch {
+          // ignore if metadata not yet loaded
+        }
+      };
+      if (video.readyState >= 1) {
+        seekNow();
+      } else {
+        video.addEventListener('loadedmetadata', seekNow, { once: true });
+      }
+    }
+    prevSceneIdxRef.current = clampedSceneIndex;
+  }, [videoAllowed, clampedSceneIndex, appearance.videoAutoRotate]);
+
+  useEffect(() => {
+    if (!appearance.mouseInteraction || wants3D || videoAllowed || wantsStaticPoster) return;
     const onMove = (e: PointerEvent) => {
       mouseRef.current = {
         x: e.clientX / Math.max(1, window.innerWidth),
@@ -118,9 +254,10 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);
     };
-  }, [appearance.mouseInteraction]);
+  }, [appearance.mouseInteraction, wants3D, videoAllowed, wantsStaticPoster]);
 
   useEffect(() => {
+    if (videoAllowed || wantsStaticPoster || wants3D) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -352,17 +489,194 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
     appearance.reducedMotionOverride,
     appearance.accentColor,
     wants3D,
+    videoAllowed,
+    wantsStaticPoster,
   ]);
+
+  const handleVideoTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    const t = video.currentTime;
+    if (!appearance.videoAutoRotate) {
+      if (t >= activeScene.endSec || t < activeScene.startSec - 0.5) {
+        video.currentTime = activeScene.startSec;
+      }
+      if (lastReportedSceneRef.current !== activeScene.index) {
+        lastReportedSceneRef.current = activeScene.index;
+        onActiveSceneChangeRef.current?.(activeScene.index);
+      }
+      return;
+    }
+    const idx = Math.floor(t / 12) % CINEMATIC_SCENES.length;
+    if (idx !== lastReportedSceneRef.current) {
+      lastReportedSceneRef.current = idx;
+      onActiveSceneChangeRef.current?.(idx);
+    }
+  };
+
+  useEffect(() => {
+    const el = parallaxRef.current;
+    if (!el || !videoAllowed) return;
+    const parallaxEnabled =
+      appearance.mouseInteraction &&
+      appearance.animationsEnabled &&
+      !appearance.performanceMode &&
+      !appearance.batterySaver &&
+      !appearance.reducedMotionOverride &&
+      !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+
+    if (!parallaxEnabled) {
+      el.style.transform = 'scale(1.03) translate3d(0px, 0px, 0px)';
+      return;
+    }
+
+    let rafId = 0;
+    let curX = 0;
+    let curY = 0;
+    let targetX = 0;
+    let targetY = 0;
+    let running = true;
+
+    const onMove = (e: PointerEvent) => {
+      targetX = ((e.clientX / Math.max(1, window.innerWidth)) - 0.5) * -18;
+      targetY = ((e.clientY / Math.max(1, window.innerHeight)) - 0.5) * -14;
+    };
+
+    const tick = () => {
+      if (!running) return;
+      curX += (targetX - curX) * 0.06;
+      curY += (targetY - curY) * 0.06;
+      el.style.transform = `scale(1.04) translate3d(${curX.toFixed(2)}px, ${curY.toFixed(2)}px, 0px)`;
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      running = false;
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onMove);
+    };
+  }, [
+    videoAllowed,
+    appearance.mouseInteraction,
+    appearance.animationsEnabled,
+    appearance.performanceMode,
+    appearance.batterySaver,
+    appearance.reducedMotionOverride,
+  ]);
+
+  if (videoAllowed) {
+    const scrimStyle: React.CSSProperties = isDark
+      ? {
+          background:
+            'radial-gradient(ellipse 95% 80% at 50% 45%, rgba(4, 10, 26, 0.06) 0%, rgba(2, 6, 20, 0.28) 100%), radial-gradient(ellipse 55% 45% at 10% 12%, rgba(6, 182, 212, 0.1) 0%, transparent 70%), radial-gradient(ellipse 55% 45% at 90% 88%, rgba(139, 92, 246, 0.12) 0%, transparent 70%)',
+        }
+      : {
+          background:
+            'linear-gradient(180deg, rgba(226, 236, 250, 0.24) 0%, rgba(226, 236, 250, 0.14) 50%, rgba(233, 229, 252, 0.26) 100%), radial-gradient(ellipse 55% 45% at 12% 10%, rgba(6, 182, 212, 0.12) 0%, transparent 70%)',
+        };
+
+    return (
+      <div
+        className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
+        style={{ backgroundColor: isDark ? '#040814' : '#dce7f7' }}
+        aria-hidden="true"
+      >
+        <div
+          ref={parallaxRef}
+          className="absolute inset-0 will-change-transform"
+          style={{ transform: 'scale(1.03) translate3d(0px, 0px, 0px)' }}
+        >
+          <img
+            src={activeScene.poster}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover"
+            style={{
+              filter: `brightness(${appearance.brightness})`,
+            }}
+          />
+          <video
+            ref={videoRef}
+            src={CINEMATIC_VIDEO_SRC}
+            poster={activeScene.poster}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            disablePictureInPicture
+            disableRemotePlayback
+            onLoadedMetadata={() => {
+              const video = videoRef.current;
+              if (!video) return;
+              video.playbackRate = Math.min(2.0, Math.max(0.25, Number(appearance.videoPlaybackRate) || 1.0));
+              if (clampedSceneIndex > 0) {
+                try {
+                  video.currentTime = activeScene.startSec;
+                } catch {
+                  // ignore seek error before buffer ready
+                }
+              }
+            }}
+            onCanPlay={() => setVideoReady(true)}
+            onLoadedData={() => setVideoReady(true)}
+            onTimeUpdate={handleVideoTimeUpdate}
+            onError={() => setVideoError(true)}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${
+              videoReady ? 'opacity-100' : 'opacity-0'
+            }`}
+            style={{
+              filter: `brightness(${appearance.brightness})`,
+            }}
+          />
+        </div>
+        <div className="absolute inset-0 transition-[background] duration-500" style={scrimStyle} />
+      </div>
+    );
+  }
+
+  if (wantsStaticPoster) {
+    const scrimStyle: React.CSSProperties = isDark
+      ? {
+          background:
+            'radial-gradient(ellipse 95% 80% at 50% 45%, rgba(4, 10, 26, 0.08) 0%, rgba(2, 6, 20, 0.3) 100%)',
+        }
+      : {
+          background:
+            'linear-gradient(180deg, rgba(226, 236, 250, 0.28) 0%, rgba(226, 236, 250, 0.18) 100%)',
+        };
+    return (
+      <div
+        className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
+        style={{ backgroundColor: isDark ? '#040814' : '#dce7f7' }}
+        aria-hidden="true"
+      >
+        <img
+          src={activeScene.poster}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{
+            filter: `brightness(${appearance.brightness})`,
+          }}
+        />
+        <div className="absolute inset-0 transition-[background] duration-500" style={scrimStyle} />
+      </div>
+    );
+  }
 
   if (wants3D) {
     return (
-      <ResearchLab3D
-        themeId={resolvedTheme}
-        appearance={appearance}
-        isDark={isDark}
-        isAgentActive={isAgentActive}
-        onFallbackTo2D={() => setFallback2D(true)}
-      />
+      <Suspense fallback={null}>
+        <ResearchLab3D
+          themeId={resolvedTheme}
+          appearance={appearance}
+          isDark={isDark}
+          isAgentActive={isAgentActive}
+          onFallbackTo2D={() => setFallback2D(true)}
+        />
+      </Suspense>
     );
   }
 

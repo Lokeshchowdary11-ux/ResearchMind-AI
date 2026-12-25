@@ -273,6 +273,11 @@ export const ResearchWorkbench: React.FC<ResearchWorkbenchProps> = ({
               retrying: Boolean(payload.retrying),
               attempt: payload.attempt,
               maxRetries: payload.maxRetries,
+              model: payload.model,
+              project: payload.project,
+              quotaType: payload.quotaType,
+              quotaId: payload.quotaId,
+              suggestedModel: payload.suggestedModel,
             });
           } else if (evType === 'error') {
             setError(payload.message || 'Pipeline encountered an error.');

@@ -10,9 +10,10 @@ import {
 } from '../src/types.ts';
 import { deduplicateSources, searchAcademicMulti } from './academic.ts';
 import {
+  LIGHT_MODEL,
   formatGeminiError,
   isGeminiConfigured,
-  isGeminiDailyQuotaOpen,
+  isGeminiModelQuotaOpen,
   resolveModel,
   runInteraction,
   safeJsonParse,
@@ -125,9 +126,30 @@ export async function executeResearchPipeline(params: {
   const agentModel = (id: AgentId): string => {
     const specific = config.agentModels?.[id];
     if (specific) return resolveModel(specific);
-    if (id === 'planning' || id === 'citation') return 'gemini-3.5-flash-lite';
+    if (
+      id === 'planning' ||
+      id === 'citation' ||
+      id === 'reviewer' ||
+      id === 'translation' ||
+      (id === 'fact_verification' && config.mode !== 'fact_check' && config.mode !== 'deep')
+    ) {
+      return LIGHT_MODEL;
+    }
     return defaultModel;
   };
+
+  // Selective agent execution: run only the LLM agents required for the selected mode & depth.
+  const isFullSuite =
+    config.mode === 'deep' ||
+    config.mode === 'literature_review' ||
+    config.mode === 'custom' ||
+    config.depth === 'comprehensive';
+  const shouldRunLlmPlanning = config.mode !== 'fact_check';
+  const shouldRunFactVerification =
+    config.mode !== 'quick' || config.depth === 'comprehensive';
+  const shouldRunCriticalThinking =
+    isFullSuite || (config.mode !== 'quick' && config.mode !== 'fact_check' && config.depth !== 'concise');
+  const shouldRunLlmReviewer = isFullSuite;
 
   const state: SharedPipelineState = {
     query: query.trim(),
@@ -235,14 +257,20 @@ export async function executeResearchPipeline(params: {
         }
         const info = formatGeminiError(err);
         // Never double-retry rate limits, daily quota exhaustion, or non-retryable API errors
-        // (runInteraction already performs up to 3 jittered backoff retries for retryable RPM/5xx errors)
+        // (runInteraction already performs bounded jittered backoff retries for retryable RPM/5xx errors)
         const shouldAgentRetry =
-          info.source === 'transient_upstream' && info.retryable && attempt < maxRetries;
+          info.source === 'transient_upstream' && info.retryable && attempt < Math.min(maxRetries, 1);
         if (info.status === 429) {
           emit('rate_limit', {
             agentId: id,
             source: info.source,
             code: info.code,
+            model: info.model,
+            project: info.project,
+            quotaType: info.quotaType,
+            quotaId: info.quotaId,
+            quotaMetric: info.quotaMetric,
+            suggestedModel: info.suggestedModel,
             isDailyQuota: info.isDailyQuota,
             retryable: info.retryable,
             retryAfterSeconds: info.retryAfterSeconds,
@@ -255,7 +283,7 @@ export async function executeResearchPipeline(params: {
           a.status = 'failed';
           a.error = info.message.slice(0, 260);
           a.taskSummary = info.isDailyQuota
-            ? 'Paused: Gemini daily quota exhausted.'
+            ? `Paused: Gemini quota exhausted${info.model ? ` (${info.model})` : ''}.`
             : `Failed: ${info.message.slice(0, 120)}`;
           log(id, `${a.name}: ${info.message.slice(0, 200)}`, 'error');
           emitAgent(id);
@@ -309,9 +337,15 @@ export async function executeResearchPipeline(params: {
     };
   });
 
-  // Stage 1: Planning Agent
+  // Stage 1: Planning Agent (deterministic in fact_check mode or when quota is paused)
+  const planningModel = agentModel('planning');
   await runAgent('planning', async () => {
-    if (!isGeminiConfigured()) {
+    if (!shouldRunLlmPlanning || !isGeminiConfigured() || isGeminiModelQuotaOpen(planningModel)) {
+      const reason = !shouldRunLlmPlanning
+        ? `mode=${config.mode} uses direct query verification (saved 1 LLM call)`
+        : !isGeminiConfigured()
+          ? 'no GEMINI_API_KEY configured'
+          : `${planningModel} quota paused`;
       state.plan = {
         subQuestions: [
           `What are the core definitions and mechanisms of: ${query}?`,
@@ -319,12 +353,12 @@ export async function executeResearchPipeline(params: {
           `What are the key limitations, debates, and open research gaps?`,
         ],
         searchQueries: [query, `${query} systematic review`, `${query} limitations challenges`],
-        methodology: `Deterministic query decomposition for ${config.mode} mode (no LLM key active).`,
+        methodology: `Deterministic query decomposition for ${config.mode} mode (${reason}).`,
         estimatedStages: 8,
       };
-      log('planning', 'Created structured research plan using deterministic fallback (no GEMINI_API_KEY).', 'warning');
+      log('planning', `Created structured research plan locally (${reason}).`, shouldRunLlmPlanning ? 'warning' : 'info');
       return {
-        taskSummary: `Decomposed into ${state.plan.subQuestions.length} sub-questions and ${state.plan.searchQueries.length} search queries.`,
+        taskSummary: `Decomposed locally into ${state.plan.subQuestions.length} sub-questions (${reason}).`,
         outputPreview: state.plan.subQuestions[0],
       };
     }
@@ -390,7 +424,8 @@ export async function executeResearchPipeline(params: {
   const academicProviders = config.preferredSources.filter((s) => s !== 'web');
   const wantsWeb = config.preferredSources.includes('web');
 
-  if (wantsWeb && !isGeminiDailyQuotaOpen()) {
+  const webModel = agentModel('web_research');
+  if (wantsWeb && !isGeminiModelQuotaOpen(webModel)) {
     await runAgent('web_research', async () => {
       if (!isGeminiConfigured()) {
         log('web_research', 'Skipped live Gemini Google Search grounding (GEMINI_API_KEY not configured).', 'warning');
@@ -401,13 +436,13 @@ export async function executeResearchPipeline(params: {
       }
 
       const webRes = await runInteraction({
-        model: defaultModel,
+        model: webModel,
         thinkingLevel: config.depth === 'comprehensive' ? 'medium' : 'low',
         tools: [{ type: 'google_search' }],
         systemInstruction:
           'You are a Web Research Agent. Use Google Search to gather factual, current, verifiable evidence with clear dates and statistics. Report only grounded facts from search results.' + PROMPT_GUARD_SUFFIX,
         input: `Research query: "${query}"\nSub-questions:\n${state.plan.subQuestions.map((q) => `- ${q}`).join('\n')}\nDate context: ${config.dateFrom || 'any'} to ${config.dateTo || 'latest'}.\nProvide a concise factual briefing highlighting metrics, dates, organizations, and primary findings.`,
-        maxRetries: Math.min(maxRetries, 2),
+        maxRetries: Math.min(maxRetries, 1),
         abortSignal: params.abortSignal,
         onRetry: (r) => {
           log('web_research', `Rate limit backoff (${Math.round(r.waitMs / 1000)}s), retry ${r.attempt}/${r.maxRetries}...`, 'warning');
@@ -443,8 +478,8 @@ export async function executeResearchPipeline(params: {
     });
   } else {
     state.agents.web_research.status = 'skipped';
-    state.agents.web_research.taskSummary = isGeminiDailyQuotaOpen()
-      ? 'Skipped: Gemini daily quota exhausted.'
+    state.agents.web_research.taskSummary = isGeminiModelQuotaOpen(webModel)
+      ? `Skipped: ${webModel} quota exhausted.`
       : 'Web source disabled by user configuration.';
     emitAgent('web_research');
   }
@@ -622,9 +657,12 @@ export async function executeResearchPipeline(params: {
     };
   });
 
-  if (isGeminiDailyQuotaOpen()) {
+  const fvModel = agentModel('fact_verification');
+  if (!shouldRunFactVerification || isGeminiModelQuotaOpen(fvModel)) {
     state.agents.fact_verification.status = 'skipped';
-    state.agents.fact_verification.taskSummary = 'Skipped: Gemini daily quota exhausted.';
+    state.agents.fact_verification.taskSummary = !shouldRunFactVerification
+      ? `Skipped in ${config.mode} mode to conserve API quota.`
+      : `Skipped: ${fvModel} quota exhausted.`;
     emitAgent('fact_verification');
   } else {
     await runAgent('fact_verification', async () => {
@@ -732,9 +770,12 @@ export async function executeResearchPipeline(params: {
     });
   }
 
-  if (isGeminiDailyQuotaOpen()) {
+  const ctModel = agentModel('critical_thinking');
+  if (!shouldRunCriticalThinking || isGeminiModelQuotaOpen(ctModel)) {
     state.agents.critical_thinking.status = 'skipped';
-    state.agents.critical_thinking.taskSummary = 'Skipped: Gemini daily quota exhausted.';
+    state.agents.critical_thinking.taskSummary = !shouldRunCriticalThinking
+      ? `Skipped in ${config.mode}/${config.depth} mode to conserve API quota.`
+      : `Skipped: ${ctModel} quota exhausted.`;
     emitAgent('critical_thinking');
   } else {
     await runAgent('critical_thinking', async () => {
@@ -797,11 +838,12 @@ export async function executeResearchPipeline(params: {
   }
 
   // Stage 5: Report Writer Agent
+  const rwModel = agentModel('report_writer');
   await runAgent('report_writer', async () => {
     const uniqueSources = state.allSources.filter((s) => !s.isDuplicate);
-    if (!isGeminiConfigured() || isGeminiDailyQuotaOpen()) {
-      const reasonNotice = isGeminiDailyQuotaOpen()
-        ? 'Gemini API daily quota is exhausted (`RESOURCE_EXHAUSTED`). Automatic retries are paused; below is the real retrieved scholarly evidence and deterministic analysis.'
+    if (!isGeminiConfigured() || isGeminiModelQuotaOpen(rwModel)) {
+      const reasonNotice = isGeminiModelQuotaOpen(rwModel)
+        ? `Gemini quota is exhausted for \`${rwModel}\` (\`RESOURCE_EXHAUSTED\`). Automatic retries are paused; below is the real retrieved scholarly evidence and deterministic analysis.`
         : '`GEMINI_API_KEY` is not configured on the server. Below is the real retrieved scholarly evidence and deterministic analysis compiled without LLM synthesis.';
       const lines = [
         `# ${state.title}`,
@@ -894,18 +936,24 @@ Structure required:
     };
   });
 
-  // Stage 6: Reviewer Agent
+  // Stage 6: Reviewer Agent (structural citation check always runs; LLM audit only in comprehensive/deep modes)
+  const revModel = agentModel('reviewer');
   await runAgent('reviewer', async () => {
     const citedMatches = state.reportMarkdown.match(/\[(\d+)\]/g) ?? [];
     const uniqueCited = new Set(citedMatches.map((m) => parseInt(m.replace(/\D/g, ''), 10)));
     const validCount = Array.from(uniqueCited).filter((n) => n >= 1 && n <= state.allSources.filter((s) => !s.isDuplicate).length).length;
     const totalUnique = Math.max(state.allSources.filter((s) => !s.isDuplicate).length, 1);
 
-    if (!isGeminiConfigured() || isGeminiDailyQuotaOpen()) {
+    if (!shouldRunLlmReviewer || !isGeminiConfigured() || isGeminiModelQuotaOpen(revModel)) {
+      const skipNote = !shouldRunLlmReviewer
+        ? `Structural citation check completed (${config.mode}/${config.depth} mode skips extra LLM audit to save quota).`
+        : isGeminiModelQuotaOpen(revModel)
+          ? `LLM peer-review audit paused (${revModel} quota exhausted).`
+          : 'LLM peer-review audit skipped (GEMINI_API_KEY not configured).';
       state.reviewNotes = {
         overallAssessment: `Automated structural check found ${validCount}/${totalUnique} cited references referenced in text.`,
         strengths: [`${totalUnique} unique sources retrieved from live APIs.`],
-        weaknesses: [isGeminiDailyQuotaOpen() ? 'LLM peer-review audit paused (Gemini daily quota exhausted).' : 'LLM peer-review audit skipped (GEMINI_API_KEY not configured).'],
+        weaknesses: [skipNote],
         unsupportedFlags: [],
       };
       return {
@@ -952,11 +1000,12 @@ Structure required:
   });
 
   // Stage 7: Translation Agent
+  const trModel = agentModel('translation');
   const targetLang = config.language || 'English';
-  if (targetLang.toLowerCase() !== 'english' && isGeminiConfigured() && !isGeminiDailyQuotaOpen()) {
+  if (targetLang.toLowerCase() !== 'english' && isGeminiConfigured() && !isGeminiModelQuotaOpen(trModel)) {
     await runAgent('translation', async () => {
       const trRes = await runInteraction({
-        model: agentModel('translation'),
+        model: trModel,
         thinkingLevel: 'low',
         systemInstruction: `You are an expert Academic Translation Agent. Translate the Markdown research report accurately into ${targetLang}. Preserve all Markdown headings, tables, technical acronyms, DOIs, URLs, and inline numeric citations like [1], [2].${PROMPT_GUARD_SUFFIX}`,
         input: state.reportMarkdown.slice(0, 14000),

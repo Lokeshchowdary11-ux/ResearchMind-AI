@@ -1,8 +1,43 @@
+# Dependencies
 node_modules/
+
+# Build & test outputs
 build/
 dist/
 coverage/
+*.tsbuildinfo
+
+# OS & editor files
 .DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs
 *.log
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Environment & secrets (NEVER commit production credentials)
 .env*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*service-account*.json
+*serviceAccount*.json
+*adminsdk*.json
+credentials*.json
+client_secret*.json
+
+# Local databases & caches
+*.sqlite
+*.sqlite3
+*.db
+.firebase/
+.cache/

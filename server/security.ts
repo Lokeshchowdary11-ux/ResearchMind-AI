@@ -272,3 +272,161 @@ export const SUPPORTED_UPLOAD_MIMES = new Set([
 ]);
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively strips prototype-pollution keys (__proto__, constructor, prototype)
+ * from parsed JSON request payloads.
+ */
+export function sanitizePrototypeKeys<T>(input: T, depth = 0): T {
+  if (depth > 12 || input === null || typeof input !== 'object') return input;
+  if (Array.isArray(input)) {
+    return input.map((item) => sanitizePrototypeKeys(item, depth + 1)) as unknown as T;
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (FORBIDDEN_PROTO_KEYS.has(k)) continue;
+    clean[k] = sanitizePrototypeKeys(v, depth + 1);
+  }
+  return clean as T;
+}
+
+/**
+ * Privacy-preserving redaction for audit logs and error messages.
+ * Strips API keys, bearer tokens, JWTs, passwords, and masks email local parts.
+ */
+export function redactSensitiveText(message: string): string {
+  return message
+    .replace(/([?&](?:oobCode|apiKey|idToken|token)=)[^&\s#]+/gi, '$1[redacted]')
+    .replace(/https?:\/\/\S+\/auth\/action\?\S+/gi, '[redacted-action-link]')
+    .replace(/Bearer\s+[A-Za-z0-9._\-~+/]+=*/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted-jwt]')
+    .replace(/(AIza|sk-|re_|ghp_|gho_|github_pat_|AKIA|xox[baprs]-)[A-Za-z0-9_-]+/g, '[redacted-secret]')
+    .replace(/([a-zA-Z0-9._%+-]{2})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1***@$2')
+    .slice(0, 260);
+}
+
+export interface FileSignatureCheck {
+  ok: boolean;
+  note: string;
+}
+
+/**
+ * Validates binary magic-byte signatures against declared extension and explicitly
+ * rejects executable payloads (PE/EXE, ELF, Mach-O, shell scripts) even if renamed.
+ */
+export function validateFileMagicBytes(buf: Buffer, ext: string): FileSignatureCheck {
+  const lowerExt = ext.toLowerCase();
+  if (!buf || buf.length === 0) {
+    return { ok: false, note: 'Empty file payload rejected' };
+  }
+
+  // Always block executable binaries regardless of extension
+  if (buf.length >= 2 && buf[0] === 0x4d && buf[1] === 0x5a) {
+    return { ok: false, note: 'Rejected executable binary (PE/MZ header)' };
+  }
+  if (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) {
+    return { ok: false, note: 'Rejected executable binary (ELF header)' };
+  }
+  if (
+    buf.length >= 4 &&
+    ((buf[0] === 0xfe && buf[1] === 0xed && buf[2] === 0xfa && (buf[3] === 0xce || buf[3] === 0xcf)) ||
+      (buf[0] === 0xca && buf[1] === 0xfe && buf[2] === 0xba && buf[3] === 0xbe))
+  ) {
+    return { ok: false, note: 'Rejected executable binary (Mach-O header)' };
+  }
+  if (buf.length >= 2 && buf[0] === 0x23 && buf[1] === 0x21) {
+    return { ok: false, note: 'Rejected executable script (shebang #! header)' };
+  }
+
+  if (buf.length < 4) {
+    return { ok: true, note: 'Short text payload accepted (non-executable)' };
+  }
+
+  const head = buf.subarray(0, 12);
+  if (lowerExt === '.pdf') {
+    const ok = head.subarray(0, 5).toString('ascii') === '%PDF-';
+    return { ok, note: ok ? 'Verified %PDF- header signature' : 'Invalid PDF magic header' };
+  }
+  if (lowerExt === '.png') {
+    const ok = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    return { ok, note: ok ? 'Verified PNG signature' : 'Invalid PNG magic header' };
+  }
+  if (lowerExt === '.jpg' || lowerExt === '.jpeg') {
+    const ok = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+    return { ok, note: ok ? 'Verified JPEG signature' : 'Invalid JPEG magic header' };
+  }
+  if (lowerExt === '.gif') {
+    const ascii = head.subarray(0, 6).toString('ascii');
+    const ok = ascii === 'GIF87a' || ascii === 'GIF89a';
+    return { ok, note: ok ? 'Verified GIF signature' : 'Invalid GIF magic header' };
+  }
+  if (lowerExt === '.webp') {
+    const ok =
+      buf.length >= 12 &&
+      head.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      head.subarray(8, 12).toString('ascii') === 'WEBP';
+    return { ok, note: ok ? 'Verified WEBP signature' : 'Invalid WEBP magic header' };
+  }
+  if (lowerExt === '.docx' || lowerExt === '.xlsx') {
+    const ok = head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07);
+    if (!ok) {
+      return { ok: false, note: 'Invalid OOXML ZIP container signature' };
+    }
+    // Lightweight zip-bomb heuristic: inspect local file headers and reject extreme uncompressed claims (> 80 MB)
+    let totalClaimedBytes = 0;
+    let offset = 0;
+    let entries = 0;
+    while (offset + 30 <= buf.length && entries < 250) {
+      const sig = buf.readUInt32LE(offset);
+      if (sig !== 0x04034b50) break;
+      const compressed = buf.readUInt32LE(offset + 18);
+      const uncompressed = buf.readUInt32LE(offset + 22);
+      const nameLen = buf.readUInt16LE(offset + 26);
+      const extraLen = buf.readUInt16LE(offset + 28);
+      totalClaimedBytes += uncompressed;
+      if (totalClaimedBytes > 80 * 1024 * 1024 || (compressed > 0 && uncompressed / compressed > 150)) {
+        return { ok: false, note: 'Rejected suspicious archive (decompression bomb guard)' };
+      }
+      offset += 30 + nameLen + extraLen + compressed;
+      entries++;
+    }
+    return { ok: true, note: 'Verified OOXML ZIP container signature' };
+  }
+  if (lowerExt === '.doc' || lowerExt === '.xls') {
+    const ok =
+      head[0] === 0xd0 &&
+      head[1] === 0xcf &&
+      head[2] === 0x11 &&
+      head[3] === 0xe0;
+    return { ok, note: ok ? 'Verified OLE compound document signature' : 'Invalid legacy Office file header' };
+  }
+  if (lowerExt === '.wav') {
+    const ok =
+      buf.length >= 12 &&
+      head.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      head.subarray(8, 12).toString('ascii') === 'WAVE';
+    return { ok, note: ok ? 'Verified WAV signature' : 'Invalid WAV audio header' };
+  }
+  if (lowerExt === '.ogg') {
+    const ok = head.subarray(0, 4).toString('ascii') === 'OggS';
+    return { ok, note: ok ? 'Verified OGG signature' : 'Invalid OGG audio header' };
+  }
+  if (lowerExt === '.mp3') {
+    const isId3 = head.subarray(0, 3).toString('ascii') === 'ID3';
+    const isFrameSync = head[0] === 0xff && (head[1] & 0xe0) === 0xe0;
+    const ok = isId3 || isFrameSync;
+    return { ok, note: ok ? 'Verified MP3 signature' : 'Invalid MP3 audio header' };
+  }
+  if (lowerExt === '.webm') {
+    const ok = head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+    return { ok, note: ok ? 'Verified WEBM container signature' : 'Invalid WEBM container header' };
+  }
+  if (lowerExt === '.mp4' || lowerExt === '.m4a') {
+    const ok = buf.length >= 8 && head.subarray(4, 8).toString('ascii') === 'ftyp';
+    return { ok, note: ok ? 'Verified MP4/M4A container signature' : 'Invalid MP4/M4A container header' };
+  }
+
+  return { ok: true, note: 'Text/structured format accepted (no executable header detected)' };
+}

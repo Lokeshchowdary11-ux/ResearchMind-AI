@@ -54,13 +54,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <div>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Glassmorphism &amp; Appearance</h1>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Tune frosted backdrop blur (16px–24px), surface transparency, and light/dark/system themes. Saved locally on this device.
+              Tune frosted backdrop blur (12px–24px), surface transparency (10%–85%), and light/dark/system themes. Saved locally on this device.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => onGlassChange({ blurPx: 20, opacity: 0.72 })}
+              onClick={() => onGlassChange({ blurPx: 16, opacity: 0.18 })}
               className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300/80 dark:border-slate-700 glass-subtle text-slate-700 dark:text-slate-200 hover:opacity-90"
             >
               Reset Glass Defaults
@@ -121,7 +121,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <input
               id="glass-blur-slider"
               type="range"
-              min={16}
+              min={12}
               max={24}
               step={1}
               value={glass.blurPx}
@@ -129,7 +129,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               className="w-full accent-cyan-500 mt-1.5"
             />
             <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-              <span>16px</span><span>20px</span><span>24px</span>
+              <span>12px</span><span>16px</span><span>24px</span>
             </div>
           </div>
 
@@ -141,15 +141,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <input
               id="glass-opacity-slider"
               type="range"
-              min={0.5}
-              max={0.92}
+              min={0.1}
+              max={0.85}
               step={0.02}
               value={glass.opacity}
               onChange={(e) => onGlassChange({ ...glass, opacity: Number(e.target.value) })}
               className="w-full accent-blue-600 mt-1.5"
             />
             <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-              <span>More glass</span><span>Balanced</span><span>Solid</span>
+              <span>Clear glass (10%)</span><span>3D Glass (18%)</span><span>Solid</span>
             </div>
           </div>
         </div>

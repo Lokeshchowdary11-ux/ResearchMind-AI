@@ -78,6 +78,18 @@ export const RateLimitBanner: React.FC = () => {
             </button>
           </div>
           <p className="text-xs leading-relaxed text-slate-200">{note.message}</p>
+          {(note.model || note.quotaId || note.quotaType || note.project) && (
+            <div className="text-[10.5px] font-mono text-slate-300 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 space-y-0.5">
+              {note.model && <div>Model: {note.model}</div>}
+              {(note.quotaId || note.quotaType) && (
+                <div>Quota: {note.quotaId || note.quotaType}</div>
+              )}
+              {note.project && <div>Consumer: {note.project}</div>}
+              {note.suggestedModel && (
+                <div className="text-cyan-300">Suggested: {note.suggestedModel}</div>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {secondsLeft > 0 && (
               <span className="text-[11px] font-mono text-slate-300">

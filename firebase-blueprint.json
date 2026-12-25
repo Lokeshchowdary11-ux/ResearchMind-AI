@@ -10,7 +10,7 @@
         "photoURL": { "type": "string", "maxLength": 500 },
         "bio": { "type": "string", "maxLength": 300 },
         "themeMode": { "type": "string", "enum": ["light", "dark", "system"] },
-        "backgroundTheme": { "type": "string", "enum": ["neural", "scientific", "data", "knowledge", "cosmic", "minimal"] },
+        "backgroundTheme": { "type": "string", "enum": ["neural", "scientific", "data", "knowledge", "cosmic", "minimal", "lab_ai", "lab_molecular", "lab_supercomputer", "lab_holographic", "lab_library", "lab_space"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

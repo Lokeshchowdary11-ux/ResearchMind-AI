@@ -1,7 +1,27 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { verifyFirebaseIdToken } from './firebaseJwt.ts';
+import { redactSensitiveText } from './security.ts';
 
-export type UserRole = 'guest' | 'researcher' | 'admin';
+export type UserRole =
+  | 'super_admin'
+  | 'admin'
+  | 'supervisor'
+  | 'researcher'
+  | 'collaborator'
+  | 'reviewer'
+  | 'student'
+  | 'guest';
+
+export const ALL_RBAC_ROLES: UserRole[] = [
+  'super_admin',
+  'admin',
+  'supervisor',
+  'researcher',
+  'collaborator',
+  'reviewer',
+  'student',
+];
 
 export interface AuthSession {
   sid: string;
@@ -12,6 +32,8 @@ export interface AuthSession {
   isGuest: boolean;
   mfaVerified: boolean;
   mfaEnabled: boolean;
+  emailVerified?: boolean;
+  provider?: 'local' | 'firebase';
   issuedAt: number;
   expiresAt: number;
 }
@@ -58,13 +80,35 @@ const revokedSessions = new Set<string>();
 const privateVault = new Map<string, PrivateDocumentRecord[]>();
 const securityEvents: SecurityEvent[] = [];
 
+const loginFailures = new Map<string, { count: number; lockedUntil: number }>();
+const resendCooldowns = new Map<string, number>();
+const MAX_LOGIN_FAILURES = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+
+export function checkEmailResendCooldown(key: string): { allowed: boolean; retryAfterSeconds: number } {
+  const norm = key.trim().toLowerCase().slice(0, 160);
+  const now = Date.now();
+  const nextAllowedAt = resendCooldowns.get(norm) ?? 0;
+  if (now < nextAllowedAt) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((nextAllowedAt - now) / 1000)) };
+  }
+  resendCooldowns.set(norm, now + RESEND_COOLDOWN_MS);
+  if (resendCooldowns.size > 2000) {
+    for (const [k, exp] of resendCooldowns.entries()) {
+      if (now >= exp) resendCooldowns.delete(k);
+    }
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
 export function recordSecurityEvent(
   category: SecurityEvent['category'],
   severity: SecurityEvent['severity'],
   message: string,
   actorId?: string
 ) {
-  const safeMsg = message.replace(/(AIza|sk-|ghp_)[A-Za-z0-9_-]+/g, '[redacted-token]').slice(0, 220);
+  const safeMsg = redactSensitiveText(message);
   securityEvents.unshift({
     id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     timestamp: new Date().toISOString(),
@@ -73,11 +117,11 @@ export function recordSecurityEvent(
     message: safeMsg,
     actorId: actorId ? actorId.slice(0, 32) : undefined,
   });
-  if (securityEvents.length > 150) securityEvents.length = 150;
+  if (securityEvents.length > 200) securityEvents.length = 200;
 }
 
 export function getSecurityEvents(session: AuthSession): SecurityEvent[] {
-  if (session.role === 'admin') return securityEvents.slice(0, 80);
+  if (session.role === 'admin' || session.role === 'super_admin') return securityEvents.slice(0, 100);
   return securityEvents.filter((e) => !e.actorId || e.actorId === session.userId).slice(0, 40);
 }
 
@@ -255,11 +299,33 @@ export function loginAccount(params: {
   totpCode?: string;
 }): { token?: string; session?: AuthSession; mfaRequired?: boolean } {
   const normEmail = params.email.trim().toLowerCase();
+  const failState = loginFailures.get(normEmail);
+  const now = Date.now();
+  if (failState && failState.lockedUntil > now) {
+    const secs = Math.max(1, Math.ceil((failState.lockedUntil - now) / 1000));
+    recordSecurityEvent('auth', 'blocked', `Blocked locked-out login attempt for ${normEmail}`);
+    const err = new Error(`Too many failed attempts. Account temporarily locked for ${secs}s.`);
+    (err as Error & { status?: number; retryAfterSeconds?: number }).status = 429;
+    (err as Error & { status?: number; retryAfterSeconds?: number }).retryAfterSeconds = secs;
+    throw err;
+  }
+
   const account = accountsByEmail.get(normEmail);
   if (!account || !verifyPassword(params.password, account.passwordSalt, account.passwordHash)) {
-    recordSecurityEvent('auth', 'warning', `Failed login attempt for ${normEmail}`);
+    const nextCount = (failState?.count ?? 0) + 1;
+    const lockedUntil = nextCount >= MAX_LOGIN_FAILURES ? now + LOGIN_LOCKOUT_MS : 0;
+    loginFailures.set(normEmail, { count: nextCount, lockedUntil });
+    recordSecurityEvent(
+      'auth',
+      lockedUntil ? 'blocked' : 'warning',
+      lockedUntil
+        ? `Locked account after ${nextCount} failed login attempts for ${normEmail}`
+        : `Failed login attempt (${nextCount}/${MAX_LOGIN_FAILURES}) for ${normEmail}`
+    );
     throw new Error('Invalid email or password.');
   }
+
+  loginFailures.delete(normEmail);
 
   if (account.mfaEnabled && account.mfaSecretBase32) {
     if (!params.totpCode) {
@@ -271,7 +337,6 @@ export function loginAccount(params: {
     }
   }
 
-  const now = Date.now();
   const session: AuthSession = {
     sid: crypto.randomBytes(12).toString('hex'),
     userId: account.userId,
@@ -281,6 +346,7 @@ export function loginAccount(params: {
     isGuest: false,
     mfaVerified: account.mfaEnabled,
     mfaEnabled: account.mfaEnabled,
+    provider: 'local',
     issuedAt: now,
     expiresAt: now + SESSION_TTL_MS,
   };
@@ -369,17 +435,69 @@ export function deleteUserServerData(ownerId: string): void {
   recordSecurityEvent('auth', 'info', 'Deleted user-scoped server vault data', ownerId);
 }
 
-// Extract bearer token from request (or gracefully treat unauthenticated as ephemeral guest scope)
-export function attachOptionalAuth(req: Request, _res: Response, next: NextFunction) {
+// Verify Bearer token (server HMAC session OR RS256 Firebase ID token).
+// Fail closed with HTTP 401 when a caller supplies an invalid, expired, forged, or revoked token.
+export function attachOptionalAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization || '';
-  if (header.startsWith('Bearer ')) {
-    const token = header.slice(7).trim();
-    const session = verifyToken(token);
-    if (session) {
-      (req as Request & { auth?: AuthSession }).auth = session;
-    }
+  if (!header.startsWith('Bearer ')) {
+    next();
+    return;
   }
-  next();
+  const token = header.slice(7).trim();
+  if (!token) {
+    recordSecurityEvent('auth', 'blocked', `Empty Bearer token rejected on ${req.path}`);
+    res.status(401).json({ error: 'Invalid authentication token.' });
+    return;
+  }
+
+  const localSession = verifyToken(token);
+  if (localSession) {
+    (req as Request & { auth?: AuthSession }).auth = localSession;
+    next();
+    return;
+  }
+
+  // If 3-part JWT, verify cryptographically as Firebase ID token (RS256)
+  if (token.split('.').length === 3) {
+    verifyFirebaseIdToken(token)
+      .then((fb) => {
+        if (!fb) {
+          recordSecurityEvent('auth', 'blocked', `Rejected invalid/expired Firebase ID token on ${req.path}`);
+          res.status(401).json({ error: 'Expired, invalid, or forged Firebase ID token.' });
+          return;
+        }
+        const sidHash = crypto.createHash('sha256').update(token).digest('hex').slice(0, 24);
+        if (revokedSessions.has(sidHash)) {
+          res.status(401).json({ error: 'Authentication session has been revoked.' });
+          return;
+        }
+        const fbSession: AuthSession = {
+          sid: sidHash,
+          userId: fb.uid,
+          email: fb.email ? fb.email.trim().toLowerCase() : undefined,
+          displayName: fb.name || fb.email?.split('@')[0] || 'Researcher',
+          // Never trust client-supplied roles; default to least-privilege researcher.
+          role: 'researcher',
+          isGuest: false,
+          mfaVerified: false,
+          mfaEnabled: false,
+          emailVerified: fb.emailVerified,
+          provider: 'firebase',
+          issuedAt: fb.issuedAt * 1000,
+          expiresAt: fb.expiresAt * 1000,
+        };
+        (req as Request & { auth?: AuthSession }).auth = fbSession;
+        next();
+      })
+      .catch(() => {
+        recordSecurityEvent('auth', 'blocked', `Token verification failure on ${req.path}`);
+        res.status(401).json({ error: 'Authentication token verification failed.' });
+      });
+    return;
+  }
+
+  recordSecurityEvent('auth', 'blocked', `Rejected invalid/forged Bearer token on ${req.path}`);
+  res.status(401).json({ error: 'Expired, invalid, or revoked authentication token.' });
 }
 
 export function getRequestAuth(req: Request): AuthSession | null {
@@ -390,7 +508,21 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   const auth = getRequestAuth(req);
   if (!auth) {
     recordSecurityEvent('rbac', 'blocked', `Blocked unauthenticated access to ${req.path}`);
-    res.status(401).json({ error: 'Authentication or guest session token required.' });
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  next();
+}
+
+export function requireMfa(req: Request, res: Response, next: NextFunction) {
+  const auth = getRequestAuth(req);
+  if (!auth) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (auth.mfaEnabled && !auth.mfaVerified) {
+    recordSecurityEvent('mfa', 'blocked', `MFA verification required for ${req.path}`, auth.userId);
+    res.status(403).json({ error: 'Multi-factor authentication verification required.' });
     return;
   }
   next();

@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { redactAuthSecrets } from './emailActionHandler';
 
 export enum OperationType {
   CREATE = 'create',
@@ -161,9 +162,9 @@ const authDebugLog: AuthDebugEntry[] = [];
 export function logAuthDebugEvent(event: string, code?: string, note?: string): void {
   authDebugLog.unshift({
     timestamp: new Date().toISOString(),
-    event,
-    code: code || undefined,
-    note: note ? note.slice(0, 180) : undefined,
+    event: redactAuthSecrets(event),
+    code: code ? redactAuthSecrets(code) : undefined,
+    note: note ? redactAuthSecrets(note).slice(0, 180) : undefined,
   });
   if (authDebugLog.length > 25) authDebugLog.length = 25;
 }

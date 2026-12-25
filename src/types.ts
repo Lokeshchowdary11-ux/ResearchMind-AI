@@ -74,6 +74,93 @@ export const THREE_D_THEMES: BackgroundThemeId[] = [
   'lab_space',
 ];
 
+export interface CinematicSceneMeta {
+  index: number;
+  id: string;
+  title: string;
+  subtitle: string;
+  poster: string;
+  startSec: number;
+  endSec: number;
+}
+
+export const CINEMATIC_SCENES: CinematicSceneMeta[] = [
+  {
+    index: 0,
+    id: 'knowledge_universe',
+    title: 'Knowledge Universe',
+    subtitle: 'Interconnected graphs & holographic research nodes',
+    poster: '/backgrounds/scene-1-knowledge.jpg',
+    startSec: 0,
+    endSec: 11.4,
+  },
+  {
+    index: 1,
+    id: 'molecular_intelligence',
+    title: 'Molecular Intelligence',
+    subtitle: 'Rotating DNA helix & atomic structures',
+    poster: '/backgrounds/scene-2-molecular.jpg',
+    startSec: 12,
+    endSec: 23.4,
+  },
+  {
+    index: 2,
+    id: 'cosmic_station',
+    title: 'Cosmic Research Station',
+    subtitle: 'Deep-space observatory & planetary horizons',
+    poster: '/backgrounds/scene-3-cosmic.jpg',
+    startSec: 24,
+    endSec: 35.4,
+  },
+  {
+    index: 3,
+    id: 'quantum_center',
+    title: 'Quantum Research Center',
+    subtitle: 'Cryogenic processors & optical laboratory lighting',
+    poster: '/backgrounds/scene-4-quantum.jpg',
+    startSec: 36,
+    endSec: 47.4,
+  },
+  {
+    index: 4,
+    id: 'neural_universe',
+    title: 'Neural Intelligence Universe',
+    subtitle: 'Multi-layered synaptic networks & data pulses',
+    poster: '/backgrounds/scene-5-neural.jpg',
+    startSec: 48,
+    endSec: 59.4,
+  },
+  {
+    index: 5,
+    id: 'scientific_hub',
+    title: 'Scientific Intelligence Hub',
+    subtitle: 'Precision laboratory & research command center',
+    poster: '/backgrounds/scene-6-hub.jpg',
+    startSec: 60,
+    endSec: 71.4,
+  },
+  {
+    index: 6,
+    id: 'ai_supercomputer',
+    title: 'AI Supercomputer Center',
+    subtitle: 'High-density compute corridors & fiber interconnects',
+    poster: '/backgrounds/scene-7-supercomputer.jpg',
+    startSec: 72,
+    endSec: 83.4,
+  },
+  {
+    index: 7,
+    id: 'digital_library',
+    title: 'Digital Research Library',
+    subtitle: 'Illuminated archives & scholarly reading galleries',
+    poster: '/backgrounds/scene-8-library.jpg',
+    startSec: 84,
+    endSec: 95.4,
+  },
+];
+
+export const CINEMATIC_VIDEO_SRC = '/backgrounds/research-cinema-720p.mp4';
+
 export interface AppearanceSettings {
   backgroundTheme: BackgroundThemeId;
   autoContextBg: boolean;
@@ -81,14 +168,21 @@ export interface AppearanceSettings {
   particleDensity: number; // 10..100
   animationSpeed: number; // 0.2..2.0
   brightness: number; // 0.4..1.4
-  blurPx: number; // 16..24
-  opacity: number; // 0.50..0.92
+  blurPx: number; // 12..24
+  opacity: number; // 0.10..0.85
+  glassVersion?: number;
   accentColor: string; // hex
   mouseInteraction: boolean;
   performanceMode: boolean;
   reducedMotionOverride: boolean;
   glowBorders: boolean;
   customBgDataUrl?: string;
+  // Cinematic Background Video Controls (stored locally)
+  videoEnabled: boolean;
+  videoPaused: boolean;
+  videoAutoRotate: boolean;
+  videoSceneIndex: number; // 0..7
+  videoPlaybackRate: number; // 0.25..2.0
   // 3D Research Lab Controls
   enable3D: boolean;
   graphicsQuality: GraphicsQuality;
@@ -105,13 +199,19 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   particleDensity: 55,
   animationSpeed: 0.9,
   brightness: 1,
-  blurPx: 20,
-  opacity: 0.72,
+  blurPx: 16,
+  opacity: 0.18,
+  glassVersion: 2,
   accentColor: '#06b6d4',
   mouseInteraction: true,
   performanceMode: false,
   reducedMotionOverride: false,
   glowBorders: true,
+  videoEnabled: true,
+  videoPaused: false,
+  videoAutoRotate: true,
+  videoSceneIndex: 0,
+  videoPlaybackRate: 1.0,
   enable3D: true,
   graphicsQuality: 'auto',
   reflectionIntensity: 0.9,
@@ -131,8 +231,8 @@ export interface TopicMonitor {
 }
 
 export interface GlassSettings {
-  blurPx: number; // 16..24
-  opacity: number; // 0.50..0.92
+  blurPx: number; // 12..24
+  opacity: number; // 0.10..0.85
 }
 
 export interface AuthSessionInfo {

@@ -19,6 +19,11 @@ export interface RateLimitNotification {
   attempt?: number;
   maxRetries?: number;
   timestamp: number;
+  model?: string;
+  project?: string;
+  quotaType?: string;
+  quotaId?: string;
+  suggestedModel?: string;
   onRetry?: () => void;
 }
 
@@ -162,8 +167,8 @@ function sleepAbortable(ms: number, signal?: AbortSignal | null): Promise<void> 
 }
 
 async function acquireAiSlot(signal?: AbortSignal | null): Promise<() => void> {
-  const maxConcurrent = 2;
-  const minSpacingMs = 250;
+  const maxConcurrent = 1;
+  const minSpacingMs = 500;
   if (activeAiCalls >= maxConcurrent) {
     await new Promise<void>((resolve, reject) => {
       if (signal?.aborted) {
@@ -261,7 +266,9 @@ export function installRateLimitFetchGuard() {
     }
 
     const executeWithRetry = async (): Promise<Response> => {
-      const maxRetries = 3;
+      // Server already performs bounded backoff retries for Gemini RPM 429s;
+      // cap client retry strictly to 1 attempt (for transient 503 only) to prevent retry storms.
+      const maxRetries = 1;
       const controller = new AbortController();
       activeControllers.add(controller);
 
@@ -318,6 +325,11 @@ export function installRateLimitFetchGuard() {
             retryable?: boolean;
             isDailyQuota?: boolean;
             retryAfterSeconds?: number;
+            model?: string;
+            project?: string;
+            quotaType?: string;
+            quotaId?: string;
+            suggestedModel?: string;
           } = {};
           try {
             payload = await res.clone().json();
@@ -328,7 +340,8 @@ export function installRateLimitFetchGuard() {
           const source: ClientRateLimitSource =
             payload.source ?? (res.status === 503 ? 'transient_upstream' : 'gemini_rate_limit');
           const isDailyQuota = Boolean(payload.isDailyQuota || source === 'gemini_daily_quota');
-          const retryable = !isDailyQuota && (payload.retryable ?? true);
+          const isServerRetriedGemini429 = source === 'gemini_rate_limit';
+          const retryable = !isDailyQuota && !isServerRetriedGemini429 && (payload.retryable ?? true);
           const retryAfterSeconds = payload.retryAfterSeconds ?? headerRetrySecs;
           const message =
             payload.error ||
@@ -336,8 +349,8 @@ export function installRateLimitFetchGuard() {
               ? 'Gemini API daily quota is exhausted. Automatic retries are paused.'
               : 'Rate limit reached. Please wait briefly before retrying.');
 
-          // NEVER continuously retry exhausted daily quotas
-          if (!retryable || isDailyQuota || attempt === maxRetries) {
+          // NEVER retry exhausted daily quotas or Gemini 429s already retried server-side
+          if (!retryable || isDailyQuota || isServerRetriedGemini429 || attempt === maxRetries) {
             notifyRateLimit({
               source,
               message,
@@ -345,6 +358,11 @@ export function installRateLimitFetchGuard() {
               isDailyQuota,
               retryable: !isDailyQuota,
               retrying: false,
+              model: payload.model,
+              project: payload.project,
+              quotaType: payload.quotaType,
+              quotaId: payload.quotaId,
+              suggestedModel: payload.suggestedModel,
               onRetry: !isDailyQuota
                 ? () => {
                     dismissRateLimitNotification();

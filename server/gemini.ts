@@ -11,8 +11,13 @@ import {
   createAbortError,
   isAbortError,
   makeCacheKey,
+  type QuotaType,
   type RateLimitSource,
 } from './rateControl.ts';
+
+export const DEFAULT_MODEL = 'gemini-helium';
+export const LIGHT_MODEL = 'gemini-3.5-flash-lite';
+export const PAID_MODEL_IDS = new Set(['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-argon']);
 
 export const ALLOWED_MODELS = [
   {
@@ -52,16 +57,152 @@ export const ALLOWED_MODELS = [
   },
 ];
 
-// Shared rate-control infrastructure for Gemini API
-const geminiQueue = new AsyncQueueLimiter('gemini_interactions', 2, 450);
-const embeddingQueue = new AsyncQueueLimiter('gemini_embeddings', 1, 300);
-const audioQueue = new AsyncQueueLimiter('gemini_audio', 1, 600);
-const interactionCache = new SingleflightCache<InteractionResult>('gemini_interactions', 10 * 60_000, 120);
-const embeddingCache = new SingleflightCache<number[]>('gemini_embeddings', 60 * 60_000, 600);
-const dailyQuotaBreaker = new QuotaCircuitBreaker();
+// Shared rate-control infrastructure for Gemini API (bounded concurrency + spacing)
+const geminiQueue = new AsyncQueueLimiter('gemini_interactions', 1, 650);
+const embeddingQueue = new AsyncQueueLimiter('gemini_embeddings', 1, 400);
+const audioQueue = new AsyncQueueLimiter('gemini_audio', 1, 800);
+const interactionCache = new SingleflightCache<InteractionResult>('gemini_interactions', 15 * 60_000, 180);
+const embeddingCache = new SingleflightCache<number[]>('gemini_embeddings', 60 * 60_000, 800);
+
+// Per-model circuit breakers so hitting zero/daily quota on one model (e.g., a paid model)
+// never disables unrelated standard Flash models that still have quota.
+const modelBreakers = new Map<string, QuotaCircuitBreaker>();
+
+function getBreaker(model: string): QuotaCircuitBreaker {
+  const key = model || DEFAULT_MODEL;
+  let b = modelBreakers.get(key);
+  if (!b) {
+    b = new QuotaCircuitBreaker();
+    modelBreakers.set(key, b);
+  }
+  return b;
+}
+
+export interface ModelUsageEntry {
+  model: string;
+  requests: number;
+  successes: number;
+  cacheHits: number;
+  coalesced: number;
+  retries: number;
+  errors: number;
+  rateLimits429: number;
+  dailyQuotaTrips: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  lastUsedAt: string | null;
+  lastError: {
+    code: string;
+    quotaType?: QuotaType;
+    quotaId?: string;
+    quotaMetric?: string;
+    quotaValue?: string;
+    project?: string;
+    message: string;
+    at: string;
+  } | null;
+}
+
+const usageByModel = new Map<string, ModelUsageEntry>();
+const trackerStartedAt = new Date().toISOString();
+
+function getUsageEntry(model: string): ModelUsageEntry {
+  const key = model || DEFAULT_MODEL;
+  let entry = usageByModel.get(key);
+  if (!entry) {
+    entry = {
+      model: key,
+      requests: 0,
+      successes: 0,
+      cacheHits: 0,
+      coalesced: 0,
+      retries: 0,
+      errors: 0,
+      rateLimits429: 0,
+      dailyQuotaTrips: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      lastUsedAt: null,
+      lastError: null,
+    };
+    usageByModel.set(key, entry);
+  }
+  return entry;
+}
+
+function recordError(model: string, classified: FormattedGeminiError) {
+  const entry = getUsageEntry(model);
+  entry.errors++;
+  entry.lastUsedAt = new Date().toISOString();
+  if (classified.status === 429) entry.rateLimits429++;
+  if (classified.isDailyQuota) entry.dailyQuotaTrips++;
+  entry.lastError = {
+    code: classified.code,
+    quotaType: classified.quotaType,
+    quotaId: classified.quotaId,
+    quotaMetric: classified.quotaMetric,
+    quotaValue: classified.quotaValue,
+    project: classified.project,
+    message: classified.message.slice(0, 320),
+    at: entry.lastUsedAt,
+  };
+}
 
 export function getRateControlStatus() {
+  const byModel = Array.from(usageByModel.values()).sort((a, b) => b.requests - a.requests);
+  const totals = byModel.reduce(
+    (acc, m) => ({
+      requests: acc.requests + m.requests,
+      successes: acc.successes + m.successes,
+      cacheHits: acc.cacheHits + m.cacheHits,
+      coalesced: acc.coalesced + m.coalesced,
+      retries: acc.retries + m.retries,
+      errors: acc.errors + m.errors,
+      rateLimits429: acc.rateLimits429 + m.rateLimits429,
+      dailyQuotaTrips: acc.dailyQuotaTrips + m.dailyQuotaTrips,
+      inputTokens: acc.inputTokens + m.inputTokens,
+      outputTokens: acc.outputTokens + m.outputTokens,
+      totalTokens: acc.totalTokens + m.totalTokens,
+    }),
+    {
+      requests: 0,
+      successes: 0,
+      cacheHits: 0,
+      coalesced: 0,
+      retries: 0,
+      errors: 0,
+      rateLimits429: 0,
+      dailyQuotaTrips: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+    }
+  );
+
+  const activeBreakers: Record<string, ReturnType<QuotaCircuitBreaker['stats']>> = {};
+  let anyOpen = false;
+  for (const [m, b] of modelBreakers.entries()) {
+    const st = b.stats();
+    if (st.open || st.trips > 0) {
+      activeBreakers[m] = st;
+      if (st.open) anyOpen = true;
+    }
+  }
+
+  const standardExhausted =
+    getBreaker(DEFAULT_MODEL).check().open && getBreaker(LIGHT_MODEL).check().open;
+  const primaryBreaker = standardExhausted
+    ? getBreaker(DEFAULT_MODEL).stats()
+    : anyOpen
+      ? Object.values(activeBreakers).find((b) => b.open) ?? getBreaker(DEFAULT_MODEL).stats()
+      : getBreaker(DEFAULT_MODEL).stats();
+
   return {
+    defaultModel: DEFAULT_MODEL,
+    recommendedLightModel: LIGHT_MODEL,
+    paidModels: Array.from(PAID_MODEL_IDS),
     queues: {
       geminiInteractions: geminiQueue.stats(),
       geminiEmbeddings: embeddingQueue.stats(),
@@ -71,16 +212,32 @@ export function getRateControlStatus() {
       geminiInteractions: interactionCache.stats(),
       geminiEmbeddings: embeddingCache.stats(),
     },
-    geminiDailyQuotaBreaker: dailyQuotaBreaker.stats(),
+    geminiDailyQuotaBreaker: primaryBreaker,
+    modelBreakers: activeBreakers,
+    usage: {
+      trackingSince: trackerStartedAt,
+      totals,
+      byModel,
+    },
   };
 }
 
-export function resetGeminiDailyQuotaBreaker() {
-  dailyQuotaBreaker.reset();
+export function resetGeminiDailyQuotaBreaker(model?: string) {
+  if (model) {
+    modelBreakers.get(model)?.reset();
+    return;
+  }
+  for (const b of modelBreakers.values()) b.reset();
 }
 
-export function isGeminiDailyQuotaOpen(): boolean {
-  return dailyQuotaBreaker.check().open;
+export function isGeminiModelQuotaOpen(model: string): boolean {
+  return getBreaker(model).check().open;
+}
+
+export function isGeminiDailyQuotaOpen(model?: string): boolean {
+  if (model) return getBreaker(model).check().open;
+  // Backward-compatible global check: only report globally exhausted when both standard models are tripped.
+  return getBreaker(DEFAULT_MODEL).check().open && getBreaker(LIGHT_MODEL).check().open;
 }
 
 export function isGeminiConfigured(): boolean {
@@ -123,7 +280,18 @@ export function getAudioGeminiClient(): GoogleGenAI {
 
 export function resolveModel(requested?: string): string {
   const valid = ALLOWED_MODELS.some((m) => m.id === requested);
-  return valid && requested ? requested : 'gemini-helium';
+  return valid && requested ? requested : DEFAULT_MODEL;
+}
+
+/**
+ * Route lightweight tasks (planning, extraction, translation, Q&A, study notes, slides, graph)
+ * to Gemini 3.5 Flash-Lite unless the caller explicitly requested a specific non-default model.
+ */
+export function resolveLightModel(requested?: string): string {
+  if (requested && requested !== DEFAULT_MODEL && ALLOWED_MODELS.some((m) => m.id === requested)) {
+    return requested;
+  }
+  return LIGHT_MODEL;
 }
 
 export function sanitizeThinkingLevel(
@@ -160,10 +328,17 @@ export interface FormattedGeminiError {
   retryable: boolean;
   isDailyQuota: boolean;
   retryAfterSeconds?: number;
+  model?: string;
+  project?: string;
+  quotaType?: QuotaType;
+  quotaMetric?: string;
+  quotaId?: string;
+  quotaValue?: string;
+  suggestedModel?: string;
 }
 
-export function formatGeminiError(err: unknown): FormattedGeminiError {
-  const info = classifyUpstreamError(err, 'gemini');
+export function formatGeminiError(err: unknown, model?: string): FormattedGeminiError {
+  const info = classifyUpstreamError(err, 'gemini', model ? { model } : undefined);
   return {
     status: info.status,
     message: info.message,
@@ -172,11 +347,18 @@ export function formatGeminiError(err: unknown): FormattedGeminiError {
     retryable: info.retryable,
     isDailyQuota: info.isDailyQuota,
     retryAfterSeconds: info.retryAfterSeconds,
+    model: info.model,
+    project: info.project,
+    quotaType: info.quotaType,
+    quotaMetric: info.quotaMetric,
+    quotaId: info.quotaId,
+    quotaValue: info.quotaValue,
+    suggestedModel: info.suggestedModel,
   };
 }
 
-function assertDailyQuotaAvailable() {
-  const breaker = dailyQuotaBreaker.check();
+function assertModelQuotaAvailable(model: string) {
+  const breaker = getBreaker(model).check();
   if (breaker.open) {
     throw new RateLimitError({
       source: 'gemini_daily_quota',
@@ -186,7 +368,10 @@ function assertDailyQuotaAvailable() {
       retryAfterMs: breaker.remainingSeconds * 1000,
       retryAfterSeconds: breaker.remainingSeconds,
       code: 'GEMINI_DAILY_QUOTA_COOLDOWN',
-      message: `${breaker.reason || 'Gemini API daily quota is exhausted.'} Automatic retries are paused (${breaker.remainingSeconds}s cooldown remaining).`,
+      model,
+      quotaType: PAID_MODEL_IDS.has(model) ? 'zero_tier_limit' : 'daily',
+      suggestedModel: model !== LIGHT_MODEL ? LIGHT_MODEL : undefined,
+      message: `${breaker.reason || `Gemini quota exhausted for ${model}.`} Automatic retries are paused (${breaker.remainingSeconds}s cooldown remaining).`,
     });
   }
 }
@@ -204,12 +389,13 @@ export async function runInteraction(params: {
   onRetry?: (info: { attempt: number; maxRetries: number; waitMs: number; source: RateLimitSource; message: string }) => void;
 }): Promise<InteractionResult> {
   if (params.abortSignal?.aborted) throw createAbortError();
-  assertDailyQuotaAvailable();
+  const model = resolveModel(params.model);
+  assertModelQuotaAvailable(model);
 
   const ai = getGeminiClient();
-  const model = resolveModel(params.model);
   const thinkingLevel = sanitizeThinkingLevel(model, params.thinkingLevel);
-  const maxRetries = Math.min(Math.max(params.maxRetries ?? 3, 0), 3);
+  // Cap server retries strictly at 2 to prevent quota amplification under 429 pressure.
+  const maxRetries = Math.min(Math.max(params.maxRetries ?? 2, 0), 2);
 
   // Token optimization: compact redundant whitespace in string inputs & system instructions
   const optimizedInput =
@@ -252,10 +438,15 @@ export async function runInteraction(params: {
 
   const executeQueued = async (): Promise<InteractionResult> => {
     return geminiQueue.enqueue(async () => {
-      assertDailyQuotaAvailable();
+      assertModelQuotaAvailable(model);
       let lastErr: unknown;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         if (params.abortSignal?.aborted) throw createAbortError();
+        const entry = getUsageEntry(model);
+        entry.requests++;
+        entry.lastUsedAt = new Date().toISOString();
+        if (attempt > 0) entry.retries++;
+
         try {
           const interaction = (await ai.interactions.create(
             requestBody as Parameters<typeof ai.interactions.create>[0]
@@ -278,8 +469,8 @@ export async function runInteraction(params: {
             }>;
           };
 
-          // Successful response confirms quota is active again
-          dailyQuotaBreaker.reset();
+          // Successful response confirms quota is active for this specific model
+          getBreaker(model).reset();
 
           const citations: Array<{ url: string; title?: string }> = [];
           const seenUrls = new Set<string>();
@@ -303,6 +494,11 @@ export async function runInteraction(params: {
           const outputTokens = usage.total_output_tokens ?? usage.output_tokens ?? 0;
           const totalTokens = usage.total_tokens ?? inputTokens + outputTokens;
 
+          entry.successes++;
+          entry.inputTokens += inputTokens;
+          entry.outputTokens += outputTokens;
+          entry.totalTokens += totalTokens;
+
           return {
             text: interaction.output_text ?? '',
             citations,
@@ -313,16 +509,19 @@ export async function runInteraction(params: {
           };
         } catch (err) {
           if (isAbortError(err)) throw err;
-          const classified = classifyUpstreamError(err, 'gemini');
+          const classified = classifyUpstreamError(err, 'gemini', { model });
           lastErr = new RateLimitError(classified);
+          recordError(model, classified);
 
-          // Daily / zero quota exhausted: trip circuit breaker & DO NOT retry
+          // Daily / zero-tier quota exhausted: trip ONLY this model's circuit breaker & DO NOT retry
           if (classified.isDailyQuota) {
-            dailyQuotaBreaker.trip(
-              classified.message,
-              classified.retryAfterMs ? Math.max(60_000, classified.retryAfterMs) : 10 * 60_000,
-              'gemini_daily_quota'
-            );
+            const cooldownMs =
+              classified.quotaType === 'zero_tier_limit'
+                ? 30 * 60_000
+                : classified.retryAfterMs
+                  ? Math.max(60_000, classified.retryAfterMs)
+                  : 15 * 60_000;
+            getBreaker(model).trip(classified.message, cooldownMs, 'gemini_daily_quota');
             throw lastErr;
           }
 
@@ -331,7 +530,7 @@ export async function runInteraction(params: {
           }
 
           const waitMs = computeBackoffMs(attempt, {
-            baseMs: classified.source === 'gemini_rate_limit' ? 1800 : 900,
+            baseMs: classified.source === 'gemini_rate_limit' ? 2000 : 1000,
             maxMs: 20_000,
             retryAfterMs: classified.retryAfterMs,
           });
@@ -352,10 +551,13 @@ export async function runInteraction(params: {
   if (params.skipCache || hasWebSearch) {
     // Still coalesce identical concurrent live-search calls to avoid burning quota on double clicks
     const res = await interactionCache.run(cacheKey, executeQueued, { skipCache: true });
+    if (res.coalesced) getUsageEntry(model).coalesced++;
     return res.value;
   }
 
   const res = await interactionCache.run(cacheKey, executeQueued, { skipCache: false });
+  if (res.fromCache) getUsageEntry(model).cacheHits++;
+  if (res.coalesced) getUsageEntry(model).coalesced++;
   return { ...res.value, fromCache: res.fromCache };
 }
 
@@ -368,33 +570,41 @@ export async function runAudioInteraction(params: {
   abortSignal?: AbortSignal;
 }): Promise<{ output_text?: string; output_audio?: { data?: string; mime_type?: string } }> {
   if (params.abortSignal?.aborted) throw createAbortError();
-  assertDailyQuotaAvailable();
+  const model = typeof params.requestBody.model === 'string' ? params.requestBody.model : 'gemini-3.5-transcribe';
+  assertModelQuotaAvailable(model);
 
   const audioAi = getAudioGeminiClient();
-  const maxRetries = Math.min(Math.max(params.maxRetries ?? 2, 0), 3);
+  const maxRetries = Math.min(Math.max(params.maxRetries ?? 1, 0), 2);
 
   return audioQueue.enqueue(async () => {
-    assertDailyQuotaAvailable();
+    assertModelQuotaAvailable(model);
     let lastErr: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (params.abortSignal?.aborted) throw createAbortError();
+      const entry = getUsageEntry(model);
+      entry.requests++;
+      entry.lastUsedAt = new Date().toISOString();
+      if (attempt > 0) entry.retries++;
+
       try {
         const result = (await audioAi.interactions.create(
           params.requestBody as Parameters<typeof audioAi.interactions.create>[0]
         )) as { output_text?: string; output_audio?: { data?: string; mime_type?: string } };
-        dailyQuotaBreaker.reset();
+        getBreaker(model).reset();
+        entry.successes++;
         return result;
       } catch (err) {
         if (isAbortError(err)) throw err;
-        const classified = classifyUpstreamError(err, 'gemini');
+        const classified = classifyUpstreamError(err, 'gemini', { model });
         lastErr = new RateLimitError(classified);
+        recordError(model, classified);
         if (classified.isDailyQuota) {
-          dailyQuotaBreaker.trip(classified.message, 10 * 60_000, 'gemini_daily_quota');
+          getBreaker(model).trip(classified.message, 15 * 60_000, 'gemini_daily_quota');
           throw lastErr;
         }
         if (!classified.retryable || attempt === maxRetries) throw lastErr;
         const waitMs = computeBackoffMs(attempt, {
-          baseMs: 1800,
+          baseMs: 2000,
           maxMs: 20_000,
           retryAfterMs: classified.retryAfterMs,
         });
@@ -440,38 +650,48 @@ export async function embedTexts(
   abortSignal?: AbortSignal
 ): Promise<number[][]> {
   if (abortSignal?.aborted) throw createAbortError();
-  assertDailyQuotaAvailable();
+  const model = 'gemini-embedding-2';
+  assertModelQuotaAvailable(model);
 
   const ai = getGeminiClient();
-  const capped = texts.slice(0, 32).map((t) => compactPromptText(t, 4000));
+  // Cap per-call embedding fanout and deduplicate repeated texts to prevent RPM spikes
+  const capped = texts.slice(0, 16).map((t) => compactPromptText(t, 4000));
   const embeddings: number[][] = [];
 
   for (const text of capped) {
     if (abortSignal?.aborted) throw createAbortError();
-    const cacheKey = makeCacheKey('emb', { model: 'gemini-embedding-2', text });
-    const { value } = await embeddingCache.run(cacheKey, async () => {
+    const cacheKey = makeCacheKey('emb', { model, text });
+    const { value, fromCache, coalesced } = await embeddingCache.run(cacheKey, async () => {
       return embeddingQueue.enqueue(async () => {
-        assertDailyQuotaAvailable();
+        assertModelQuotaAvailable(model);
         let lastErr: unknown;
-        for (let attempt = 0; attempt <= 2; attempt++) {
+        for (let attempt = 0; attempt <= 1; attempt++) {
           if (abortSignal?.aborted) throw createAbortError();
+          const entry = getUsageEntry(model);
+          entry.requests++;
+          entry.lastUsedAt = new Date().toISOString();
+          if (attempt > 0) entry.retries++;
+
           try {
             const res = (await ai.models.embedContent({
-              model: 'gemini-embedding-2',
+              model,
               contents: text,
             })) as { embeddings?: Array<{ values?: number[] }>; embedding?: { values?: number[] } };
+            getBreaker(model).reset();
+            entry.successes++;
             return res.embeddings?.[0]?.values ?? res.embedding?.values ?? [];
           } catch (err) {
             if (isAbortError(err)) throw err;
-            const classified = classifyUpstreamError(err, 'gemini');
+            const classified = classifyUpstreamError(err, 'gemini', { model });
             lastErr = new RateLimitError(classified);
+            recordError(model, classified);
             if (classified.isDailyQuota) {
-              dailyQuotaBreaker.trip(classified.message, 10 * 60_000, 'gemini_daily_quota');
+              getBreaker(model).trip(classified.message, 15 * 60_000, 'gemini_daily_quota');
               throw lastErr;
             }
-            if (!classified.retryable || attempt === 2) throw lastErr;
+            if (!classified.retryable || attempt === 1) throw lastErr;
             const waitMs = computeBackoffMs(attempt, {
-              baseMs: 1200,
+              baseMs: 1400,
               maxMs: 12_000,
               retryAfterMs: classified.retryAfterMs,
             });
@@ -481,6 +701,8 @@ export async function embedTexts(
         throw lastErr;
       }, abortSignal);
     });
+    if (fromCache) getUsageEntry(model).cacheHits++;
+    if (coalesced) getUsageEntry(model).coalesced++;
     embeddings.push(value);
   }
   return embeddings;

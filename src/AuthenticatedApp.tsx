@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type User } from 'firebase/auth';
 import {
   ClipboardList,
@@ -14,57 +14,59 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import { AcademicExplorer } from './components/AcademicExplorer';
-import { AccountSettings } from './components/AccountSettings';
 import { AppFooter } from './components/AppFooter';
-import { AppearancePanel } from './components/AppearancePanel';
 import { type AuthViewMode } from './components/AuthViews';
-import { BiasDetector } from './components/BiasDetector';
 import { BrandLogo } from './components/BrandLogo';
-import { CitationManager } from './components/CitationManager';
 import { CommandPalette } from './components/CommandPalette';
-import { DataAnalytics } from './components/DataAnalytics';
-import { DatasetDiscovery } from './components/DatasetDiscovery';
-import { DebateArena } from './components/DebateArena';
-import { DocsView } from './components/DocsView';
-import { EquationWorkspace } from './components/EquationWorkspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { EthicsCenter } from './components/EthicsCenter';
-import { EvaluationSuite } from './components/EvaluationSuite';
-import { ExperimentDesigner } from './components/ExperimentDesigner';
-import { FactChecker } from './components/FactChecker';
-import { GapFinder } from './components/GapFinder';
-import { GuidedResearchTool } from './components/GuidedResearchTool';
-import { HypothesisLab } from './components/HypothesisLab';
-import { JournalFinder } from './components/JournalFinder';
-import { KnowledgeGraphView } from './components/KnowledgeGraphView';
 import { LegalModal, type LegalDocKind } from './components/LegalModals';
-import { ModelPlayground } from './components/ModelPlayground';
-import { MultimodalAnalyzer } from './components/MultimodalAnalyzer';
-import { NlpLab } from './components/NlpLab';
-import { OriginalityChecker } from './components/OriginalityChecker';
 import { OverviewDashboard } from './components/OverviewDashboard';
-import { PaperStudio } from './components/PaperStudio';
-import { PosterGenerator } from './components/PosterGenerator';
-import { PresentationStudio } from './components/PresentationStudio';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
-import { RagKnowledgeBase } from './components/RagKnowledgeBase';
 import { RateLimitBanner } from './components/RateLimitBanner';
 import { ResearchBackground } from './components/ResearchBackground';
-import { ResearchCalendar } from './components/ResearchCalendar';
-import { ResearchMonitoring } from './components/ResearchMonitoring';
-import { ResearchWorkbench } from './components/ResearchWorkbench';
-import { SecurityPanel } from './components/SecurityPanel';
-import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar } from './components/Sidebar';
-import { StatsLab } from './components/StatsLab';
-import { StudyAssistant } from './components/StudyAssistant';
-import { SystemDiagnostics } from './components/SystemDiagnostics';
-import { SystematicReview } from './components/SystematicReview';
-import { TrendIntelligence } from './components/TrendIntelligence';
-import { VivaSimulator } from './components/VivaSimulator';
-import { VoiceAssistant } from './components/VoiceAssistant';
-import { WorkspaceManager } from './components/WorkspaceManager';
+import { lazyNamed } from './lib/lazyRetry';
+
+const AcademicExplorer = lazyNamed(() => import('./components/AcademicExplorer'), 'AcademicExplorer');
+const AccountSettings = lazyNamed(() => import('./components/AccountSettings'), 'AccountSettings');
+const AppearancePanel = lazyNamed(() => import('./components/AppearancePanel'), 'AppearancePanel');
+const BiasDetector = lazyNamed(() => import('./components/BiasDetector'), 'BiasDetector');
+const CitationManager = lazyNamed(() => import('./components/CitationManager'), 'CitationManager');
+const DataAnalytics = lazyNamed(() => import('./components/DataAnalytics'), 'DataAnalytics');
+const DatasetDiscovery = lazyNamed(() => import('./components/DatasetDiscovery'), 'DatasetDiscovery');
+const DebateArena = lazyNamed(() => import('./components/DebateArena'), 'DebateArena');
+const DocsView = lazyNamed(() => import('./components/DocsView'), 'DocsView');
+const EquationWorkspace = lazyNamed(() => import('./components/EquationWorkspace'), 'EquationWorkspace');
+const EthicsCenter = lazyNamed(() => import('./components/EthicsCenter'), 'EthicsCenter');
+const EvaluationSuite = lazyNamed(() => import('./components/EvaluationSuite'), 'EvaluationSuite');
+const ExperimentDesigner = lazyNamed(() => import('./components/ExperimentDesigner'), 'ExperimentDesigner');
+const FactChecker = lazyNamed(() => import('./components/FactChecker'), 'FactChecker');
+const GapFinder = lazyNamed(() => import('./components/GapFinder'), 'GapFinder');
+const GuidedResearchTool = lazyNamed(() => import('./components/GuidedResearchTool'), 'GuidedResearchTool');
+const HypothesisLab = lazyNamed(() => import('./components/HypothesisLab'), 'HypothesisLab');
+const JournalFinder = lazyNamed(() => import('./components/JournalFinder'), 'JournalFinder');
+const KnowledgeGraphView = lazyNamed(() => import('./components/KnowledgeGraphView'), 'KnowledgeGraphView');
+const ModelPlayground = lazyNamed(() => import('./components/ModelPlayground'), 'ModelPlayground');
+const MultimodalAnalyzer = lazyNamed(() => import('./components/MultimodalAnalyzer'), 'MultimodalAnalyzer');
+const NlpLab = lazyNamed(() => import('./components/NlpLab'), 'NlpLab');
+const OriginalityChecker = lazyNamed(() => import('./components/OriginalityChecker'), 'OriginalityChecker');
+const PaperStudio = lazyNamed(() => import('./components/PaperStudio'), 'PaperStudio');
+const PosterGenerator = lazyNamed(() => import('./components/PosterGenerator'), 'PosterGenerator');
+const PresentationStudio = lazyNamed(() => import('./components/PresentationStudio'), 'PresentationStudio');
+const RagKnowledgeBase = lazyNamed(() => import('./components/RagKnowledgeBase'), 'RagKnowledgeBase');
+const ResearchCalendar = lazyNamed(() => import('./components/ResearchCalendar'), 'ResearchCalendar');
+const ResearchMonitoring = lazyNamed(() => import('./components/ResearchMonitoring'), 'ResearchMonitoring');
+const ResearchWorkbench = lazyNamed(() => import('./components/ResearchWorkbench'), 'ResearchWorkbench');
+const SecurityPanel = lazyNamed(() => import('./components/SecurityPanel'), 'SecurityPanel');
+const SettingsPanel = lazyNamed(() => import('./components/SettingsPanel'), 'SettingsPanel');
+const StatsLab = lazyNamed(() => import('./components/StatsLab'), 'StatsLab');
+const StudyAssistant = lazyNamed(() => import('./components/StudyAssistant'), 'StudyAssistant');
+const SystemDiagnostics = lazyNamed(() => import('./components/SystemDiagnostics'), 'SystemDiagnostics');
+const SystematicReview = lazyNamed(() => import('./components/SystematicReview'), 'SystematicReview');
+const TrendIntelligence = lazyNamed(() => import('./components/TrendIntelligence'), 'TrendIntelligence');
+const VivaSimulator = lazyNamed(() => import('./components/VivaSimulator'), 'VivaSimulator');
+const VoiceAssistant = lazyNamed(() => import('./components/VoiceAssistant'), 'VoiceAssistant');
+const WorkspaceManager = lazyNamed(() => import('./components/WorkspaceManager'), 'WorkspaceManager');
 import { testFirestoreConnection } from './lib/firebase';
 import {
   deleteReportFromFirestore,
@@ -88,6 +90,7 @@ import {
   type AppRoute,
   type AppearanceSettings,
   type AuthSessionInfo,
+  type BackgroundThemeId,
   type ConversationMessage,
   type GlassSettings,
   type KnowledgeChunk,
@@ -156,15 +159,17 @@ function computeIsDark(theme: ThemeMode): boolean {
 }
 
 function applyAppearanceVars(appearance: AppearanceSettings) {
-  const blur = Math.min(24, Math.max(16, Math.round(appearance.blurPx)));
-  const alpha = Math.min(0.92, Math.max(0.5, Number(appearance.opacity)));
-  const strong = Math.min(0.96, alpha + 0.12);
-  const subtle = Math.max(0.32, alpha - 0.16);
+  const blur = Math.min(24, Math.max(12, Math.round(appearance.blurPx)));
+  const alpha = Math.min(0.85, Math.max(0.1, Number(appearance.opacity)));
+  const strong = Math.min(0.92, alpha + 0.1);
+  const subtle = Math.max(0.08, alpha - 0.06);
+  const reflection = Math.min(1.5, Math.max(0, Number(appearance.reflectionIntensity ?? 0.9)));
   const root = document.documentElement.style;
   root.setProperty('--glass-blur', `${blur}px`);
   root.setProperty('--glass-alpha', String(alpha.toFixed(2)));
   root.setProperty('--glass-alpha-strong', String(strong.toFixed(2)));
   root.setProperty('--glass-alpha-subtle', String(subtle.toFixed(2)));
+  root.setProperty('--glass-reflection-opacity', String((reflection * 0.65).toFixed(2)));
   if (appearance.accentColor) {
     root.setProperty('--accent-primary', appearance.accentColor);
   }
@@ -209,11 +214,29 @@ export default function AuthenticatedApp({
       const saved = localStorage.getItem(APPEARANCE_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<AppearanceSettings>;
+        const needsGlassMigration = parsed.glassVersion !== 2;
         return {
           ...DEFAULT_APPEARANCE,
           ...parsed,
-          blurPx: typeof parsed.blurPx === 'number' ? Math.min(24, Math.max(16, parsed.blurPx)) : DEFAULT_APPEARANCE.blurPx,
-          opacity: typeof parsed.opacity === 'number' ? Math.min(0.92, Math.max(0.5, parsed.opacity)) : DEFAULT_APPEARANCE.opacity,
+          glassVersion: 2,
+          blurPx: needsGlassMigration
+            ? DEFAULT_APPEARANCE.blurPx
+            : typeof parsed.blurPx === 'number'
+              ? Math.min(24, Math.max(12, parsed.blurPx))
+              : DEFAULT_APPEARANCE.blurPx,
+          opacity: needsGlassMigration
+            ? DEFAULT_APPEARANCE.opacity
+            : typeof parsed.opacity === 'number'
+              ? Math.min(0.85, Math.max(0.1, parsed.opacity))
+              : DEFAULT_APPEARANCE.opacity,
+          videoSceneIndex:
+            typeof parsed.videoSceneIndex === 'number'
+              ? Math.min(7, Math.max(0, Math.round(parsed.videoSceneIndex)))
+              : DEFAULT_APPEARANCE.videoSceneIndex,
+          videoPlaybackRate:
+            typeof parsed.videoPlaybackRate === 'number'
+              ? Math.min(2.0, Math.max(0.25, parsed.videoPlaybackRate))
+              : DEFAULT_APPEARANCE.videoPlaybackRate,
         };
       }
     } catch {
@@ -221,6 +244,8 @@ export default function AuthenticatedApp({
     }
     return DEFAULT_APPEARANCE;
   });
+
+  const [playingSceneIndex, setPlayingSceneIndex] = useState<number>(appearance.videoSceneIndex);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -255,7 +280,10 @@ export default function AuthenticatedApp({
     return () => mq.removeEventListener('change', apply);
   }, [theme]);
 
-  // Apply glassmorphism/appearance tokens and persist non-sensitive UI preferences
+  const [profileReady, setProfileReady] = useState(false);
+  const lastSyncedPrefsRef = useRef<{ themeMode: ThemeMode; backgroundTheme: BackgroundThemeId } | null>(null);
+
+  // Apply glassmorphism/appearance CSS tokens and localStorage (no Firestore write here)
   useEffect(() => {
     applyAppearanceVars(appearance);
     try {
@@ -263,13 +291,49 @@ export default function AuthenticatedApp({
     } catch {
       // ignore quota errors if custom image is large
     }
-    if (firebaseUser.emailVerified) {
-      updateUserProfilePrefs(firebaseUser, {
-        themeMode: theme,
-        backgroundTheme: appearance.backgroundTheme,
-      }).catch(() => {});
+  }, [appearance]);
+
+  // Initialize Firestore profile & connectivity check ONLY after sign-in, before any pref updates
+  useEffect(() => {
+    let cancelled = false;
+    setProfileReady(false);
+    lastSyncedPrefsRef.current = null;
+    void testFirestoreConnection();
+    const initialPrefs = {
+      themeMode: theme,
+      backgroundTheme: appearance.backgroundTheme,
+    };
+    void ensureUserProfileInFirestore(firebaseUser, initialPrefs)
+      .then(() => {
+        if (cancelled) return;
+        lastSyncedPrefsRef.current = initialPrefs;
+        setProfileReady(true);
+      })
+      .catch(() => {
+        // Error already reported via handleFirestoreError
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseUser.uid, firebaseUser.emailVerified]);
+
+  // Persist themeMode/backgroundTheme ONLY after initial profile setup and when values actually change
+  useEffect(() => {
+    if (!profileReady || !firebaseUser.emailVerified) return;
+    const prev = lastSyncedPrefsRef.current;
+    if (prev && prev.themeMode === theme && prev.backgroundTheme === appearance.backgroundTheme) {
+      return;
     }
-  }, [appearance, theme, firebaseUser]);
+    lastSyncedPrefsRef.current = {
+      themeMode: theme,
+      backgroundTheme: appearance.backgroundTheme,
+    };
+    void updateUserProfilePrefs(firebaseUser, {
+      themeMode: theme,
+      backgroundTheme: appearance.backgroundTheme,
+    }).catch(() => {});
+  }, [theme, appearance.backgroundTheme, firebaseUser, profileReady]);
 
   useEffect(() => {
     try {
@@ -278,16 +342,6 @@ export default function AuthenticatedApp({
       // ignore
     }
   }, [sidebarCollapsed]);
-
-  // Initialize Firestore profile & connectivity check ONLY after sign-in
-  useEffect(() => {
-    void testFirestoreConnection();
-    void ensureUserProfileInFirestore(firebaseUser, {
-      themeMode: theme,
-      backgroundTheme: appearance.backgroundTheme,
-    }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseUser.uid]);
 
   // Sync browser fullscreen state
   useEffect(() => {
@@ -612,16 +666,28 @@ export default function AuthenticatedApp({
 
   const sessionLabel = `${firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Researcher'} · Verified`;
 
+  const glassShellFlags = [
+    appearance.batterySaver || appearance.performanceMode || appearance.reducedMotionOverride
+      ? 'glass-lite'
+      : '',
+    !appearance.glowBorders ? 'glass-glow-off' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <ErrorBoundary>
-      {/* Dynamic 12-Theme Context-Aware Research Background */}
+      {/* Continuous 8-Scene Cinematic Research Background Video (with 3D/2D fallback) */}
       <ResearchBackground
         appearance={appearance}
         activeRoute={route}
         isDark={isDark}
+        onActiveSceneChange={setPlayingSceneIndex}
       />
 
-      <div className="glass-shell app-shell app-shell-desktop relative z-10 flex w-full text-slate-900 dark:text-slate-100">
+      <div
+        className={`glass-shell glass-stage-3d ${glassShellFlags} app-shell app-shell-desktop relative z-10 flex w-full lg:p-3 lg:gap-3 text-slate-900 dark:text-slate-100`}
+      >
         <Sidebar
           activeRoute={route}
           onSelect={setRoute}
@@ -639,9 +705,9 @@ export default function AuthenticatedApp({
           }}
         />
 
-        <div className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-hidden">
-          {/* Frosted Glass Top Bar */}
-          <header className="h-14 sticky top-0 z-30 shrink-0 glass-panel border-b border-slate-200/60 dark:border-slate-700/40 safe-px safe-pt flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-hidden lg:gap-3">
+          {/* Floating Translucent 3D Glass Top Bar */}
+          <header className="h-14 sticky top-0 lg:static z-30 shrink-0 glass-panel border-b lg:border border-white/30 dark:border-white/15 lg:rounded-[20px] safe-px safe-pt lg:px-5 flex items-center justify-between gap-2 sm:gap-4">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -742,6 +808,15 @@ export default function AuthenticatedApp({
                 onStartResearchWithPrompt={launchWithPrompt}
               />
             )}
+
+            <ErrorBoundary key={route}>
+              <Suspense
+                fallback={
+                  <div className="min-h-[260px] flex items-center justify-center rounded-2xl glass-card p-8 text-sm text-slate-600 dark:text-slate-300">
+                    Loading {ROUTE_TITLES[route]}…
+                  </div>
+                }
+              >
 
             {route === 'research' && (
               <ResearchWorkbench
@@ -862,6 +937,9 @@ export default function AuthenticatedApp({
                 onChange={setAppearance}
                 theme={theme}
                 onThemeChange={setTheme}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={toggleFullscreen}
+                currentPlayingSceneIndex={playingSceneIndex}
               />
             )}
 
@@ -1012,6 +1090,8 @@ export default function AuthenticatedApp({
             )}
 
             {route === 'docs' && <DocsView />}
+              </Suspense>
+            </ErrorBoundary>
 
             <AppFooter
               className="mt-8"

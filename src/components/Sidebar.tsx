@@ -167,11 +167,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const renderNav = (isMobileDrawer: boolean) => {
     const compact = !isMobileDrawer && collapsed;
     return (
-      <div className="flex flex-col h-full glass-panel border-r border-slate-200/60 dark:border-slate-700/40 safe-pt safe-pb">
+      <div className="flex flex-col h-full glass-panel border-r lg:border border-white/30 dark:border-white/15 lg:rounded-[22px] lg:overflow-hidden safe-pt safe-pb">
         <div
           className={`h-14 ${
             compact ? 'px-2 justify-center' : 'px-4 justify-between'
-          } flex items-center border-b border-slate-200/60 dark:border-slate-700/40 shrink-0`}
+          } flex items-center border-b border-white/25 dark:border-white/10 shrink-0`}
         >
           <button
             type="button"
@@ -236,10 +236,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }}
                     className={`w-full flex items-center ${
                       compact ? 'justify-center px-2' : 'justify-between px-2.5'
-                    } gap-2 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                    } gap-2 py-1.5 rounded-xl text-[12.5px] font-medium transition-all duration-150 whitespace-nowrap ${
                       active
-                        ? 'bg-blue-500/15 text-blue-700 dark:bg-cyan-400/15 dark:text-cyan-300 border border-blue-400/30 dark:border-cyan-400/25'
-                        : 'text-slate-700 dark:text-slate-300 border border-transparent hover:bg-slate-200/45 dark:hover:bg-slate-800/55'
+                        ? 'bg-gradient-to-r from-cyan-500/22 via-blue-500/18 to-violet-500/18 text-blue-900 dark:text-cyan-200 border border-cyan-400/40 shadow-[0_4px_18px_-6px_rgba(6,182,212,0.5),inset_0_1px_0_rgba(255,255,255,0.22)]'
+                        : 'text-slate-800 dark:text-slate-200/90 border border-transparent hover:bg-white/20 dark:hover:bg-white/8 hover:border-white/20'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -258,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ))}
         </nav>
 
-        <div className="px-3 py-3 border-t border-slate-200/60 dark:border-slate-700/40 shrink-0 space-y-2">
+        <div className="px-3 py-3 border-t border-white/25 dark:border-white/10 shrink-0 space-y-2">
           <PWAInstallButton compact={compact} className="w-full" />
           {compact ? (
             <div className="flex flex-col items-center gap-1">
@@ -281,11 +281,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           ) : (
             <div className="space-y-1.5 px-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[11.5px] text-slate-600 dark:text-slate-400 truncate">{sessionLabel}</div>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="min-w-0 text-[11.5px] text-slate-600 dark:text-slate-400 truncate">{sessionLabel}</div>
                 {isSignedIn && onSignOut ? (
-                  <button type="button" onClick={onSignOut} title="Sign out" className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline shrink-0">
-                    <LogOut className="w-3.5 h-3.5" /> Out
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      onSignOut();
+                    }}
+                    title="Sign Out"
+                    aria-label="Sign Out"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" /> Sign Out
                   </button>
                 ) : (
                   onOpenAuth && (

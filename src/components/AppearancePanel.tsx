@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
-import { Box, Palette, RotateCcw, Upload } from 'lucide-react';
 import {
+  Box,
+  Film,
+  Maximize2,
+  Minimize2,
+  Palette,
+  Pause,
+  Play,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import {
+  CINEMATIC_SCENES,
   DEFAULT_APPEARANCE,
   type AppearanceSettings,
   type BackgroundThemeId,
@@ -13,6 +24,9 @@ interface AppearancePanelProps {
   onChange: (next: AppearanceSettings) => void;
   theme: ThemeMode;
   onThemeChange: (t: ThemeMode) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+  currentPlayingSceneIndex?: number;
 }
 
 const LAB_3D_THEMES: Array<{ id: BackgroundThemeId; name: string; desc: string; swatch: string }> = [
@@ -38,6 +52,9 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
   onChange,
   theme,
   onThemeChange,
+  isFullscreen = false,
+  onToggleFullscreen,
+  currentPlayingSceneIndex,
 }) => {
   const [uploadError, setUploadError] = useState('');
 
@@ -61,14 +78,41 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const prefersReducedMotion =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  const staticFallbackReason = !appearance.videoEnabled
+    ? ''
+    : appearance.customBgDataUrl
+      ? 'Custom background image is active. Remove it to restore cinematic video playback.'
+      : appearance.batterySaver
+        ? 'Battery saver mode is active — displaying a static high-resolution scene poster.'
+        : appearance.performanceMode
+          ? 'Performance mode is active — displaying a static high-resolution scene poster.'
+          : appearance.reducedMotionOverride || prefersReducedMotion
+            ? 'Reduced-motion preference is active — displaying a static high-resolution scene poster.'
+            : !appearance.animationsEnabled
+              ? 'Background animation is paused globally — displaying a static scene poster.'
+              : '';
+
+  const highlightedSceneIndex =
+    appearance.videoEnabled && appearance.videoAutoRotate && typeof currentPlayingSceneIndex === 'number'
+      ? currentPlayingSceneIndex
+      : appearance.videoSceneIndex;
+
   const renderThemeCard = (t: { id: BackgroundThemeId; name: string; desc: string; swatch: string }, is3D: boolean) => {
-    const active = appearance.backgroundTheme === t.id;
+    const active = !appearance.videoEnabled && appearance.backgroundTheme === t.id;
     return (
       <button
         key={t.id}
         type="button"
         onClick={() => {
-          onChange({ ...appearance, backgroundTheme: t.id, ...(is3D ? { enable3D: true } : {}) });
+          onChange({
+            ...appearance,
+            videoEnabled: false,
+            backgroundTheme: t.id,
+            ...(is3D ? { enable3D: true } : {}),
+          });
           if (t.id === 'minimal') onThemeChange('light');
         }}
         className={`rounded-xl border p-3 text-left transition-all ${
@@ -96,23 +140,181 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Palette className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
-              12 Research Environments &amp; 3D Studio
+              <Film className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
+              Cinematic Research Background Video
             </h1>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Choose between 6 photorealistic Three.js 3D research laboratories and 6 dynamic 2D scientific canvas themes. Decorative visuals are separated from scientific data.
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 max-w-2xl">
+              Seamless looping silent 8-scene scientific backdrop (97.5s continuous H.264 stream) across the authenticated workspace. Sign-in, registration, and verification pages keep their dedicated backgrounds unchanged.
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300/80 dark:border-slate-700 glass-subtle whitespace-nowrap"
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Mode'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onChange({ ...DEFAULT_APPEARANCE });
+                onThemeChange('dark');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300/80 dark:border-slate-700 glass-subtle whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset to Default
+            </button>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center text-xs">
+          <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-slate-300/60 dark:border-slate-700/70 glass-subtle cursor-pointer">
+            <span className="font-medium text-slate-800 dark:text-slate-200">Cinematic Video Background</span>
+            <input
+              type="checkbox"
+              checked={appearance.videoEnabled}
+              onChange={(e) => onChange({ ...appearance, videoEnabled: e.target.checked })}
+              className="rounded border-slate-300 accent-cyan-500"
+            />
+          </label>
+
           <button
             type="button"
-            onClick={() => {
-              onChange({ ...DEFAULT_APPEARANCE });
-              onThemeChange('dark');
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300/80 dark:border-slate-700 glass-subtle"
+            disabled={!appearance.videoEnabled || Boolean(staticFallbackReason)}
+            onClick={() => onChange({ ...appearance, videoPaused: !appearance.videoPaused })}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300/60 dark:border-slate-700/70 glass-subtle font-medium text-slate-800 dark:text-slate-200 disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
           >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset to Default
+            {appearance.videoPaused ? <Play className="w-3.5 h-3.5 text-cyan-500" /> : <Pause className="w-3.5 h-3.5 text-cyan-500" />}
+            {appearance.videoPaused ? 'Resume Video' : 'Pause Video'}
           </button>
+
+          <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-slate-300/60 dark:border-slate-700/70 glass-subtle cursor-pointer">
+            <span className="font-medium text-slate-800 dark:text-slate-200">Auto Scene Rotation</span>
+            <input
+              type="checkbox"
+              checked={appearance.videoAutoRotate}
+              onChange={(e) => {
+                const autoRotate = e.target.checked;
+                onChange({
+                  ...appearance,
+                  videoAutoRotate: autoRotate,
+                  ...(!autoRotate && typeof currentPlayingSceneIndex === 'number'
+                    ? { videoSceneIndex: currentPlayingSceneIndex }
+                    : {}),
+                });
+              }}
+              className="rounded border-slate-300 accent-cyan-500"
+            />
+          </label>
+
+          <div className="space-y-1 px-3.5 py-2 rounded-xl border border-slate-300/60 dark:border-slate-700/70 glass-subtle">
+            <div className="flex justify-between">
+              <label htmlFor="video-speed-slider" className="font-medium text-slate-700 dark:text-slate-300">
+                Playback Speed
+              </label>
+              <span className="font-mono tabular-nums text-cyan-600 dark:text-cyan-400">
+                {appearance.videoPlaybackRate.toFixed(2)}×
+              </span>
+            </div>
+            <input
+              id="video-speed-slider"
+              type="range"
+              min={0.25}
+              max={2}
+              step={0.05}
+              value={appearance.videoPlaybackRate}
+              onChange={(e) => onChange({ ...appearance, videoPlaybackRate: Number(e.target.value) })}
+              className="w-full accent-cyan-500"
+            />
+          </div>
+        </div>
+
+        {staticFallbackReason && (
+          <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2">
+            {staticFallbackReason}
+          </p>
+        )}
+
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              Select Individual Scene (8 Environments)
+            </span>
+            <span className="text-slate-500 dark:text-slate-400">
+              {appearance.videoEnabled
+                ? appearance.videoAutoRotate
+                  ? 'Rotating continuously across all 8 scenes'
+                  : `Looping Scene ${appearance.videoSceneIndex + 1}`
+                : 'Click any scene to re-enable video'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {CINEMATIC_SCENES.map((scene) => {
+              const isSelected = appearance.videoEnabled && highlightedSceneIndex === scene.index;
+              return (
+                <button
+                  key={scene.id}
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...appearance,
+                      videoEnabled: true,
+                      videoSceneIndex: scene.index,
+                    })
+                  }
+                  className={`group rounded-xl border overflow-hidden text-left transition-all glass-subtle ${
+                    isSelected
+                      ? 'border-cyan-400 ring-1 ring-cyan-400/70'
+                      : 'border-slate-300/50 dark:border-slate-700/60 hover:border-cyan-400/60'
+                  }`}
+                >
+                  <div className="relative aspect-video w-full overflow-hidden bg-slate-950">
+                    <img
+                      src={scene.poster}
+                      alt={scene.title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
+                    <span className="absolute bottom-1.5 left-2 text-[10px] font-mono text-slate-200/95">
+                      Scene {scene.index + 1}
+                    </span>
+                    {isSelected && (
+                      <span className="absolute top-1.5 right-2 text-[10px] font-semibold uppercase tracking-wider text-cyan-300 drop-shadow">
+                        {appearance.videoAutoRotate ? 'Active' : 'Locked'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-2.5">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {scene.title}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-1 mt-0.5">
+                      {scene.subtitle}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="glass-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Palette className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+            Alternative 3D &amp; 2D Research Environments
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+            Selecting a Three.js 3D laboratory or lightweight 2D canvas switches off the background video. You can switch back to the video above anytime.
+          </p>
         </div>
 
         <div className="space-y-2.5">
@@ -177,7 +379,10 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
               <label className="font-medium text-slate-700 dark:text-slate-300">Backdrop Blur</label>
               <span className="font-mono tabular-nums text-cyan-600 dark:text-cyan-400">{appearance.blurPx}px</span>
             </div>
-            <input type="range" min={16} max={24} step={1} value={appearance.blurPx} onChange={(e) => onChange({ ...appearance, blurPx: Number(e.target.value) })} className="w-full accent-cyan-500" />
+            <input type="range" min={12} max={24} step={1} value={appearance.blurPx} onChange={(e) => onChange({ ...appearance, blurPx: Number(e.target.value) })} className="w-full accent-cyan-500" />
+            <div className="flex justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+              <span>12px</span><span>16px</span><span>24px</span>
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -185,7 +390,28 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
               <label className="font-medium text-slate-700 dark:text-slate-300">Glass Opacity</label>
               <span className="font-mono tabular-nums text-blue-600 dark:text-blue-400">{Math.round(appearance.opacity * 100)}%</span>
             </div>
-            <input type="range" min={0.5} max={0.92} step={0.02} value={appearance.opacity} onChange={(e) => onChange({ ...appearance, opacity: Number(e.target.value) })} className="w-full accent-blue-500" />
+            <input type="range" min={0.1} max={0.85} step={0.02} value={appearance.opacity} onChange={(e) => onChange({ ...appearance, opacity: Number(e.target.value) })} className="w-full accent-blue-500" />
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {[
+                { label: 'Crystal 14%', blurPx: 14, opacity: 0.14 },
+                { label: '3D Glass 18%', blurPx: 16, opacity: 0.18 },
+                { label: 'Frosted 34%', blurPx: 18, opacity: 0.34 },
+                { label: 'Readable 56%', blurPx: 20, opacity: 0.56 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => onChange({ ...appearance, blurPx: preset.blurPx, opacity: preset.opacity, glassVersion: 2 })}
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-medium border transition-colors ${
+                    Math.abs(appearance.opacity - preset.opacity) < 0.025
+                      ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-800 dark:text-cyan-200'
+                      : 'border-white/25 dark:border-white/15 glass-subtle text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -259,9 +485,9 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
               ['animationsEnabled', 'Enable background animation'],
               ['autoContextBg', 'Auto context-aware theme switching'],
               ['mouseInteraction', 'Mouse parallax & ambient lighting'],
-              ['batterySaver', 'Battery saver (uses 2D fallback)'],
-              ['performanceMode', 'Performance mode (lower GPU use)'],
-              ['reducedMotionOverride', 'Force reduced-motion static canvas'],
+              ['batterySaver', 'Battery saver (static poster / 2D fallback)'],
+              ['performanceMode', 'Performance mode (lower CPU/GPU use)'],
+              ['reducedMotionOverride', 'Force reduced-motion static backdrop'],
               ['glowBorders', 'Subtle glowing card borders'],
             ] as Array<[keyof AppearanceSettings, string]>
           ).map(([key, label]) => (
