@@ -1,0 +1,58 @@
+import type { ResearchTemplate } from '../types';
+
+export const RESEARCH_TEMPLATES: ResearchTemplate[] = [
+  {
+    id: 'tpl_slr',
+    name: 'Systematic Literature Review',
+    mode: 'literature_review',
+    description: 'Synthesize peer-reviewed papers with inclusion notes, methodology comparison, and open research gaps.',
+    promptTemplate: 'Conduct a systematic literature review on [TOPIC] from 2020 to present. Compare methodologies, benchmark metrics, limitations, and identify concrete research gaps.',
+    recommendedSources: ['arxiv', 'openalex', 'crossref', 'pubmed', 'semantic_scholar'],
+    depth: 'comprehensive',
+  },
+  {
+    id: 'tpl_compare',
+    name: 'Comparative Framework Analysis',
+    mode: 'comparative',
+    description: 'Side-by-side matrix evaluating competing models, architectures, or tools.',
+    promptTemplate: 'Compare [OPTION A] versus [OPTION B] across accuracy, latency, cost, scalability, limitations, and real-world deployment evidence.',
+    recommendedSources: ['web', 'arxiv', 'openalex'],
+    depth: 'balanced',
+  },
+  {
+    id: 'tpl_market',
+    name: 'Market & Adoption Brief',
+    mode: 'market',
+    description: 'Industry landscape, adoption barriers, key players, and verifiable market signals.',
+    promptTemplate: 'Analyze the current market landscape and enterprise adoption trends for [INDUSTRY/TECHNOLOGY], focusing on verified statistics, adoption barriers, and regulatory shifts.',
+    recommendedSources: ['web', 'crossref', 'openalex'],
+    depth: 'balanced',
+  },
+  {
+    id: 'tpl_tech',
+    name: 'Technical Architecture Brief',
+    mode: 'technical',
+    description: 'Engineering design evaluation grounded in papers, specs, and empirical trade-offs.',
+    promptTemplate: 'Evaluate technical architectures for [SYSTEM/PROBLEM], detailing retrieval/compute pipelines, security safeguards, failure modes, and measurable trade-offs.',
+    recommendedSources: ['web', 'arxiv', 'semantic_scholar'],
+    depth: 'comprehensive',
+  },
+  {
+    id: 'tpl_factcheck',
+    name: 'Fact-Check Dossier',
+    mode: 'fact_check',
+    description: 'Extract claims, locate supporting/contradicting sources, and flag unsupported statements.',
+    promptTemplate: 'Fact-check the following claims regarding [CLAIM/TOPIC] using primary scholarly and institutional sources. Highlight contradictions and evidence gaps.',
+    recommendedSources: ['web', 'pubmed', 'crossref', 'openalex'],
+    depth: 'balanced',
+  },
+  {
+    id: 'tpl_telugu',
+    name: 'Telugu-English NLP Study',
+    mode: 'academic',
+    description: 'Scholarly investigation of Indic / Telugu-English code-mixed language processing.',
+    promptTemplate: 'Review recent advances, datasets, and evaluation metrics in Telugu-English code-mixed natural language processing, including sentiment analysis and tokenization.',
+    recommendedSources: ['arxiv', 'openalex', 'semantic_scholar', 'crossref'],
+    depth: 'comprehensive',
+  },
+];

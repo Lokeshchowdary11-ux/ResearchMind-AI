@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" fill="none">
+  <defs>
+    <clipPath id="mc">
+      <path d="M14 132 L14 16 L46 16 L86 86 L126 16 L158 16 L158 132 L140 144 L128 144 L128 68 L86 118 L44 68 L44 144 L32 144 Z"/>
+    </clipPath>
+    <linearGradient id="l" x1="12" y1="16" x2="86" y2="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="45%" stop-color="#00D9FF"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="r" x1="86" y1="16" x2="160" y2="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A78BFA"/>
+      <stop offset="50%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#5B21B6"/>
+    </linearGradient>
+    <linearGradient id="e" x1="10" y1="12" x2="162" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="28%" stop-color="#67E8F9"/>
+      <stop offset="50%" stop-color="#E2E8F0"/>
+      <stop offset="72%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="ml" x1="16" y1="18" x2="64" y2="142" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E344D"/>
+      <stop offset="55%" stop-color="#0B1728"/>
+      <stop offset="100%" stop-color="#062238"/>
+    </linearGradient>
+    <linearGradient id="mr" x1="108" y1="18" x2="156" y2="142" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#261B4A"/>
+      <stop offset="55%" stop-color="#12142B"/>
+      <stop offset="100%" stop-color="#1E143F"/>
+    </linearGradient>
+    <linearGradient id="cv" x1="42" y1="16" x2="130" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00D9FF"/>
+      <stop offset="50%" stop-color="#C0C8D4"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8 14) scale(0.82)">
+    <g clip-path="url(#mc)">
+      <polygon points="14,16 32,16 32,144 14,132" fill="url(#ml)"/>
+      <polygon points="32,16 44,30 44,144 32,144" fill="#102640"/>
+      <polygon points="14,16 46,16 86,86 86,118 32,54 32,32" fill="url(#ml)"/>
+      <polygon points="158,16 140,16 140,144 158,132" fill="url(#mr)"/>
+      <polygon points="140,16 128,30 128,144 140,144" fill="#1E1A3D"/>
+      <polygon points="158,16 126,16 86,86 86,118 140,54 140,32" fill="url(#mr)"/>
+      <polygon points="14,16 20,22 20,130 14,132" fill="url(#l)"/>
+      <polygon points="46,16 86,86 80,94 40,26" fill="url(#l)"/>
+      <polygon points="44,58 86,110 86,118 44,68" fill="#00D9FF" opacity="0.72"/>
+      <polygon points="158,16 152,22 152,130 158,132" fill="url(#r)"/>
+      <polygon points="126,16 86,86 92,94 132,26" fill="url(#r)"/>
+      <polygon points="128,58 86,110 86,118 128,68" fill="#8B5CF6" opacity="0.72"/>
+      <polygon points="86,84 94,94 86,118 78,94" fill="url(#cv)" opacity="0.92"/>
+      <path d="M14 16 L32 34 L32 144 M158 16 L140 34 L140 144 M46 16 L44 58 L86 110 L128 58 L126 16" stroke="#E2E8F0" stroke-opacity="0.55" stroke-width="1"/>
+      <path d="M26 122 L26 86 L34 78 L34 46 M26 52 L26 36 L44 36 L68 78" stroke="#00D9FF" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M146 122 L146 86 L138 78 L138 46 M146 52 L146 36 L128 36 L104 78" stroke="#8B5CF6" stroke-width="1.6" stroke-linecap="round"/>
+    </g>
+    <path d="M14 132 L14 16 L46 16 L86 86 L126 16 L158 16 L158 132 L140 144 L128 144 L128 68 L86 118 L44 68 L44 144 L32 144 Z" stroke="url(#e)" stroke-width="2.2" stroke-linejoin="miter"/>
+    <g fill="#FFFFFF">
+      <circle cx="26" cy="122" r="2.6"/><circle cx="34" cy="46" r="2.4"/><circle cx="26" cy="36" r="2.3"/>
+      <circle cx="68" cy="78" r="2.4"/><circle cx="86" cy="94" r="3.1"/><circle cx="104" cy="78" r="2.4"/>
+      <circle cx="146" cy="36" r="2.3"/><circle cx="138" cy="46" r="2.4"/><circle cx="146" cy="122" r="2.6"/>
+    </g>
+  </g>
+  <text x="168" y="88" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="48" font-weight="700" letter-spacing="-0.8" fill="#FFFFFF">ResearchMind <tspan fill="#00D9FF">AI</tspan></text>
+  <text x="170" y="122" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="400" letter-spacing="0.2" fill="#C0C8D4">Discover. Analyze. Innovate.</text>
+</svg>

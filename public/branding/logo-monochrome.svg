@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 160" fill="none">
+  <defs>
+    <clipPath id="mc">
+      <path d="M14 132 L14 16 L46 16 L86 86 L126 16 L158 16 L158 132 L140 144 L128 144 L128 68 L86 118 L44 68 L44 144 L32 144 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#mc)">
+    <polygon points="14,16 32,16 32,144 14,132" fill="#E2E8F0" fill-opacity="0.22"/>
+    <polygon points="32,16 44,30 44,144 32,144" fill="#CBD5E1" fill-opacity="0.16"/>
+    <polygon points="14,16 46,16 86,86 86,118 32,54 32,32" fill="#E2E8F0" fill-opacity="0.28"/>
+    <polygon points="158,16 140,16 140,144 158,132" fill="#E2E8F0" fill-opacity="0.22"/>
+    <polygon points="140,16 128,30 128,144 140,144" fill="#CBD5E1" fill-opacity="0.16"/>
+    <polygon points="158,16 126,16 86,86 86,118 140,54 140,32" fill="#E2E8F0" fill-opacity="0.28"/>
+    <polygon points="14,16 20,22 20,130 14,132" fill="#FFFFFF" fill-opacity="0.88"/>
+    <polygon points="46,16 86,86 80,94 40,26" fill="#FFFFFF" fill-opacity="0.72"/>
+    <polygon points="158,16 152,22 152,130 158,132" fill="#FFFFFF" fill-opacity="0.88"/>
+    <polygon points="126,16 86,86 92,94 132,26" fill="#FFFFFF" fill-opacity="0.72"/>
+    <path d="M26 122 L26 86 L34 78 L34 46 M26 52 L26 36 L44 36 L68 78" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.9"/>
+    <path d="M146 122 L146 86 L138 78 L138 46 M146 52 L146 36 L128 36 L104 78" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.9"/>
+  </g>
+  <path d="M14 132 L14 16 L46 16 L86 86 L126 16 L158 16 L158 132 L140 144 L128 144 L128 68 L86 118 L44 68 L44 144 L32 144 Z" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="miter"/>
+  <g fill="#FFFFFF">
+    <circle cx="26" cy="122" r="2.6"/><circle cx="34" cy="46" r="2.4"/><circle cx="26" cy="36" r="2.3"/>
+    <circle cx="68" cy="78" r="2.4"/><circle cx="86" cy="94" r="3.1"/><circle cx="104" cy="78" r="2.4"/>
+    <circle cx="146" cy="36" r="2.3"/><circle cx="138" cy="46" r="2.4"/><circle cx="146" cy="122" r="2.6"/>
+  </g>
+</svg>

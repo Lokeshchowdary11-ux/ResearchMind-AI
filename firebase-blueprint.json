@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII workspace profile and appearance preferences for a ResearchMind AI user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "themeMode": { "type": "string", "enum": ["light", "dark", "system"] },
+        "backgroundTheme": { "type": "string", "enum": ["neural", "scientific", "data", "knowledge", "cosmic", "minimal"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII record for a user (email and verification metadata).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "emailVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "ResearchProject": {
+      "title": "ResearchProject",
+      "description": "User-scoped research project container.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "ResearchReportRecord": {
+      "title": "ResearchReportRecord",
+      "description": "Saved multi-agent research report document scoped to owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "query": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "mode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "language": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "executiveSummary": { "type": "string", "maxLength": 4000 },
+        "markdown": { "type": "string", "maxLength": 180000 },
+        "sourceCount": { "type": "number" },
+        "totalElapsedMs": { "type": "number" },
+        "totalTokens": { "type": "number" },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectId", "title", "query", "mode", "markdown", "createdAt", "updatedAt"]
+    },
+    "ResearchNote": {
+      "title": "ResearchNote",
+      "description": "Personal research note scoped to owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "tags": { "type": "array", "description": "Max 10 tags" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "content", "createdAt", "updatedAt"]
+    },
+    "BookmarkedSource": {
+      "title": "BookmarkedSource",
+      "description": "Bookmarked academic or web citation metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "url": { "type": "string", "maxLength": 1000 },
+        "doi": { "type": "string", "maxLength": 160 },
+        "origin": { "type": "string", "maxLength": 40 },
+        "year": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "origin", "createdAt"]
+    },
+    "KnowledgeCollection": {
+      "title": "KnowledgeCollection",
+      "description": "Metadata for a user's personal RAG knowledge collection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "documentCount": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "documentCount", "chunkCount", "createdAt", "updatedAt"]
+    },
+    "TopicMonitor": {
+      "title": "TopicMonitor",
+      "description": "User topic subscription for live manual/scheduled paper checks.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "providers": { "type": "array", "description": "Up to 5 academic providers" },
+        "enabled": { "type": "boolean" },
+        "lastCheckedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "topic", "enabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Non-PII profile and appearance settings owned strictly by userId."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "UserPrivateInfo" },
+      "description": "Isolated PII document strictly readable and writable only by ownerId."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "ResearchProject" },
+      "description": "User-scoped research projects."
+    },
+    "/users/{userId}/reports/{reportId}": {
+      "schema": { "$ref": "ResearchReportRecord" },
+      "description": "User-scoped multi-agent research reports."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "ResearchNote" },
+      "description": "User-scoped personal research notes."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "BookmarkedSource" },
+      "description": "User-scoped bookmarked citations."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "KnowledgeCollection" },
+      "description": "User-scoped RAG knowledge collection metadata."
+    },
+    "/users/{userId}/monitors/{monitorId}": {
+      "schema": { "$ref": "TopicMonitor" },
+      "description": "User-scoped research monitoring subscriptions."
+    }
+  }
+}

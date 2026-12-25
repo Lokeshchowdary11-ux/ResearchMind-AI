@@ -1,0 +1,6 @@
+{
+  "name": "ResearchMind AI",
+  "description": "An advanced 12-agent AI research platform featuring real academic retrieval, hybrid RAG knowledge collections, multimodal document analysis, interactive NLP Laboratory, data analytics, fact verification, voice assistant, and evaluation benchmarks.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
