@@ -211,11 +211,21 @@ const upload = multer({
   },
 });
 
-// Health & server capabilities
+// Health & server capabilities (safe, non-secret diagnostics only)
 app.get('/api/health', (_req, res) => {
+  const emailStatus = getEmailServiceStatus();
+  const projectId = getConfiguredFirebaseProjectId();
   res.json({
     ok: true,
+    service: 'researchmind-ai-api',
+    runtime: process.env.VERCEL ? 'vercel-serverless' : 'node-server',
+    environment: process.env.VERCEL_ENV || process.env.NODE_ENV || 'development',
     geminiConfigured: isGeminiConfigured(),
+    firebaseProjectConfigured: Boolean(projectId),
+    firebaseProjectId: projectId,
+    resendConfigured: emailStatus.resendApiKeyConfigured,
+    authEmailProvider: emailStatus.authEmailProvider,
+    emailMode: emailStatus.emailMode,
     time: new Date().toISOString(),
   });
 });
@@ -1655,16 +1665,23 @@ app.get('/api/security/status', (req, res) => {
   let fbConfigured = false;
   let fbProjectId: string | null = null;
   let fbAuthDomain: string | null = null;
-  try {
-    const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Record<string, unknown>;
-      fbConfigured = Boolean(cfg.projectId && cfg.authDomain && cfg.apiKey && cfg.oAuthClientId);
-      fbProjectId = typeof cfg.projectId === 'string' ? cfg.projectId : null;
-      fbAuthDomain = typeof cfg.authDomain === 'string' ? cfg.authDomain : null;
+  const cfgCandidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.join(__dirname, 'firebase-applet-config.json'),
+    path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+  ];
+  for (const cfgPath of cfgCandidates) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Record<string, unknown>;
+        fbConfigured = Boolean(cfg.projectId && cfg.authDomain && cfg.apiKey && cfg.oAuthClientId);
+        fbProjectId = typeof cfg.projectId === 'string' ? cfg.projectId : null;
+        fbAuthDomain = typeof cfg.authDomain === 'string' ? cfg.authDomain : null;
+        break;
+      }
+    } catch {
+      fbConfigured = false;
     }
-  } catch {
-    fbConfigured = false;
   }
   res.json({
     sessionActive: Boolean(auth),
@@ -2017,7 +2034,19 @@ app.post('/api/gaps/analyze', async (req, res) => {
 // Mount scientific research APIs (Crossref DOI, OpenAlex journals, Datasets, AI research tools)
 app.use('/api', scientificRouter);
 
-// Mount Vite middleware in dev or serve static dist in production
+// Strict JSON 404 for unmatched /api routes (never fall through to index.html)
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    error: `API endpoint not found: ${req.method} ${req.path}`,
+    code: 'API_NOT_FOUND',
+  });
+});
+
+// Export Express app for Vercel Serverless Functions (api/index.mjs)
+export { app };
+export default app;
+
+// Mount Vite middleware in dev or serve static dist when run directly as a Node server
 async function startServer() {
   const port = Number(process.env.PORT) || 3000;
   const distPath = path.resolve(__dirname, 'dist');
@@ -2068,7 +2097,15 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const isVercelServerless = Boolean(process.env.VERCEL);
+const isDirectExecution =
+  !isVercelServerless &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectExecution) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

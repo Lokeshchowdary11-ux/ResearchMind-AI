@@ -36,17 +36,23 @@ export function getConfiguredFirebaseProjectId(): string | null {
     return process.env.FIREBASE_PROJECT_ID.trim();
   }
   if (cachedProjectId) return cachedProjectId;
-  try {
-    const cfgPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
-      if (typeof cfg.projectId === 'string' && cfg.projectId.trim()) {
-        cachedProjectId = cfg.projectId.trim();
-        return cachedProjectId;
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(__dirname, 'firebase-applet-config.json'),
+    path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+  ];
+  for (const cfgPath of candidates) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+        if (typeof cfg.projectId === 'string' && cfg.projectId.trim()) {
+          cachedProjectId = cfg.projectId.trim();
+          return cachedProjectId;
+        }
       }
+    } catch {
+      // continue checking fallback paths; verifier fails closed if none match
     }
-  } catch {
-    // ignore read error; verifier will fail closed
   }
   return null;
 }

@@ -10,11 +10,31 @@ interface AppletFirebaseConfig {
 }
 
 function loadAppletConfig(): AppletFirebaseConfig {
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), '..', 'firebase-applet-config.json'),
+  ];
+  for (const cfgPath of candidates) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as AppletFirebaseConfig;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return {};
+}
+
+function extractHost(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
   try {
-    const raw = fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8');
-    return JSON.parse(raw) as AppletFirebaseConfig;
+    const u = trimmed.includes('://') ? new URL(trimmed) : new URL(`https://${trimmed}`);
+    return u.hostname.toLowerCase();
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -30,15 +50,27 @@ const PERMANENT_ERROR_CODES = new Set<ActionLinkFailureCode>([
 const CIRCUIT_OPEN_TTL_MS = 5 * 60 * 1000;
 let permanentFailureUntilMs = 0;
 
-export const ALLOWED_CONTINUE_HOSTS: ReadonlySet<string> = new Set([
-  'gentle-casing-1m2sj.firebaseapp.com',
-  'gentle-casing-1m2sj.web.app',
-  'ais-dev-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
-  'ais-pre-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
-  'ais-mob-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
-  'researchmind-ai-617297989263.asia-southeast1.run.app',
-  ...(AUTH_DOMAIN ? [AUTH_DOMAIN.toLowerCase()] : []),
-]);
+function collectAllowedContinueHosts(): string[] {
+  const hosts = [
+    'gentle-casing-1m2sj.firebaseapp.com',
+    'gentle-casing-1m2sj.web.app',
+    'research-mind-ai-red.vercel.app',
+    'ais-dev-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
+    'ais-pre-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
+    'ais-mob-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
+    'researchmind-ai-617297989263.asia-southeast1.run.app',
+  ];
+  if (AUTH_DOMAIN) hosts.push(AUTH_DOMAIN.toLowerCase());
+  const appHost = extractHost(process.env.APP_URL);
+  if (appHost) hosts.push(appHost);
+  const vercelHost = extractHost(process.env.VERCEL_URL);
+  if (vercelHost) hosts.push(vercelHost);
+  const prodVercelHost = extractHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  if (prodVercelHost) hosts.push(prodVercelHost);
+  return hosts;
+}
+
+export const ALLOWED_CONTINUE_HOSTS: ReadonlySet<string> = new Set(collectAllowedContinueHosts());
 
 let cachedApp: App | null = null;
 let initErrorCode: string | null = null;
@@ -47,8 +79,8 @@ export function invalidateFirebaseAdminCache(): void {
   appletConfig = loadAppletConfig();
   PROJECT_ID = process.env.FIREBASE_PROJECT_ID?.trim() || appletConfig.projectId || '';
   AUTH_DOMAIN = appletConfig.authDomain || '';
-  if (AUTH_DOMAIN) {
-    (ALLOWED_CONTINUE_HOSTS as Set<string>).add(AUTH_DOMAIN.toLowerCase());
+  for (const h of collectAllowedContinueHosts()) {
+    (ALLOWED_CONTINUE_HOSTS as Set<string>).add(h);
   }
   cachedApp = null;
   initErrorCode = null;

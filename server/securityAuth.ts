@@ -544,18 +544,44 @@ export function requireRole(allowed: UserRole[]) {
   };
 }
 
-// Restrictive CORS & CSRF Origin check
+function safeOriginHost(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '*') return '';
+  try {
+    const parsed = trimmed.includes('://') ? new URL(trimmed) : new URL(`https://${trimmed}`);
+    return parsed.host.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+// Restrictive CORS & CSRF Origin check (strict allowlist, zero wildcards)
 export function isAllowedOrigin(origin: string | undefined, req: Request): boolean {
-  if (!origin) return true; // same-origin navigation / curl
+  if (!origin) return true; // same-origin navigation / server health checks
   try {
     const originHost = new URL(origin).host.toLowerCase();
     const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
     const reqHost = String(req.headers.host || '').toLowerCase();
-    const appUrlHost = process.env.APP_URL ? new URL(process.env.APP_URL).host.toLowerCase() : '';
+    const allowed = new Set<string>(['research-mind-ai-red.vercel.app']);
+    for (const candidate of [
+      process.env.APP_URL,
+      process.env.VERCEL_URL,
+      process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    ]) {
+      const h = safeOriginHost(candidate);
+      if (h) allowed.add(h);
+    }
+    if (process.env.ALLOWED_ORIGINS) {
+      for (const item of process.env.ALLOWED_ORIGINS.split(',')) {
+        const h = safeOriginHost(item);
+        if (h) allowed.add(h);
+      }
+    }
     return (
       originHost === reqHost ||
       (Boolean(forwardedHost) && originHost === forwardedHost) ||
-      (Boolean(appUrlHost) && originHost === appUrlHost) ||
+      allowed.has(originHost) ||
       originHost.startsWith('localhost:') ||
       originHost.startsWith('127.0.0.1:')
     );

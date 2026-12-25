@@ -243,6 +243,9 @@ function resolveLogoBaseUrl(override?: string): string {
       // fall through to default
     }
   }
+  if (process.env.VERCEL) {
+    return 'https://research-mind-ai-red.vercel.app';
+  }
   return 'https://researchmind-ai-617297989263.asia-southeast1.run.app';
 }
 

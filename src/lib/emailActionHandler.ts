@@ -48,6 +48,7 @@ export interface RecoverEmailActionResult {
 export const ALLOWED_ACTION_HOSTS: ReadonlySet<string> = new Set([
   'gentle-casing-1m2sj.firebaseapp.com',
   'gentle-casing-1m2sj.web.app',
+  'research-mind-ai-red.vercel.app',
   'ais-dev-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
   'ais-pre-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
   'ais-mob-h64c6ud33j5yerem6cpfod-798674757083.asia-southeast1.run.app',
