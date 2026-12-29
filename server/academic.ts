@@ -58,7 +58,7 @@ export const ACADEMIC_PROVIDERS = [
     id: 'semantic_scholar',
     name: 'Semantic Scholar',
     requiresKey: false,
-    rateLimitNote: 'Public unauthenticated tier shares global quota (HTTP 429 may occur under load).',
+    rateLimitNote: 'Optional server-side API key; unauthenticated requests share global quota.',
     baseUrl: 'https://api.semanticscholar.org/graph/v1/paper/search',
   },
 ];
@@ -70,6 +70,14 @@ async function fetchWithTimeout(
   maxRetries = 2
 ): Promise<Response> {
   const queue = provider ? academicQueues[provider] : undefined;
+  // Never send the optional key to any other provider or on a redirected request.
+  const semanticKey = provider === 'semantic_scholar' &&
+    new URL(url).origin === 'https://api.semanticscholar.org'
+    ? process.env.SEMANTIC_SCHOLAR_API_KEY?.trim()
+    : undefined;
+  if (semanticKey && !/^[A-Za-z0-9_-]{16,256}$/.test(semanticKey)) {
+    throw new Error('Semantic Scholar API key is malformed. Ask the administrator to update the server configuration.');
+  }
   const doFetch = async (): Promise<Response> => {
     let lastRes: Response | null = null;
     let lastErr: unknown;
@@ -79,7 +87,9 @@ async function fetchWithTimeout(
       try {
         const res = await fetch(url, {
           signal: controller.signal,
+          ...(semanticKey ? { redirect: 'error' as const } : {}),
           headers: {
+            ...(semanticKey ? { 'x-api-key': semanticKey } : {}),
             'User-Agent': 'ResearchMind-AI/1.0 (mailto:researchmind-app@example.org)',
             Accept: 'application/json, application/atom+xml, text/xml;q=0.9',
           },
@@ -337,8 +347,9 @@ export async function searchSemanticScholar(query: string, limit = 6): Promise<S
   const res = await fetchWithTimeout(url, 10000, 'semantic_scholar', 1);
   if (res.status === 429) {
     const secs = Math.max(1, Math.ceil((parseRetryAfterMs(res.headers.get('retry-after')) ?? 10_000) / 1000));
-    throw new Error(`Semantic Scholar public rate limit reached (HTTP 429). Retry after ${secs}s.`);
+    throw new Error(`Semantic Scholar rate limit reached (HTTP 429). Other academic sources remain available. Retry after ${secs}s.`);
   }
+  if (res.status === 401 || res.status === 403) throw new Error('Semantic Scholar access was denied. Check the server API key or try other sources.');
   if (!res.ok) throw new Error(`Semantic Scholar HTTP ${res.status}`);
   const data = (await res.json()) as {
     data?: Array<{
@@ -557,3 +568,4 @@ export async function searchAcademicMulti(params: {
     providerStatus: results.map((r) => r.status),
   };
 }
+
