@@ -300,6 +300,13 @@ export function classifyUpstreamError(
 
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
+  if (lower.includes('invalid header value') || lower.includes('headers.append') || lower.includes('invalid character in header')) {
+    return {
+      source: 'non_retryable', status: 503, retryable: false, isDailyQuota: false,
+      code: 'UPSTREAM_CONFIGURATION_ERROR', model: context?.model,
+      message: 'The upstream service has an invalid server configuration. Contact the administrator. No credentials have been included in this error.',
+    };
+  }
   const statusHint = extractStatusFromError(err);
   const retryHeader = extractHeadersFromError(err);
   const retryAfterMs = parseRetryAfterMs(retryHeader, raw);
@@ -420,7 +427,7 @@ export function classifyUpstreamError(
       retryable: false,
       isDailyQuota: false,
       code: 'MODEL_NOT_FOUND',
-      message: `Requested Gemini model was not found or unavailable for this key: ${raw.slice(0, 200)}`,
+      message: 'Requested Gemini model was not found or is unavailable for the configured key.',
     };
   }
 
@@ -447,7 +454,7 @@ export function classifyUpstreamError(
       retryAfterMs,
       retryAfterSeconds,
       code: 'UPSTREAM_TRANSIENT',
-      message: `Upstream service is temporarily busy (${raw.slice(0, 140)}). Please retry shortly.`,
+      message: 'Upstream service is temporarily busy. Please retry shortly.',
     };
   }
 
@@ -457,7 +464,7 @@ export function classifyUpstreamError(
     retryable: false,
     isDailyQuota: false,
     code: 'UPSTREAM_ERROR',
-    message: raw.slice(0, 360),
+    message: provider === 'gemini' ? 'Gemini request failed. Check service configuration or try again later.' : 'Academic provider request failed. Try another provider or retry later.',
   };
 }
 
