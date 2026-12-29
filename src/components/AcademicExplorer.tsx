@@ -236,7 +236,7 @@ export const AcademicExplorer: React.FC<AcademicExplorerProps> = ({
               </label>
             ))}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
             <span className="text-slate-400">to</span>
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
@@ -253,13 +253,13 @@ export const AcademicExplorer: React.FC<AcademicExplorerProps> = ({
           </div>
         )}
 
-        {error && <div className="text-xs text-rose-600 dark:text-rose-400">{error}</div>}
+        {error && <div role="alert" className="break-words rounded-lg border border-rose-300/40 bg-rose-50 dark:bg-rose-950/40 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</div>}
       </section>
 
       {uniquePapers.length > 0 && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+            <div className="flex flex-wrap max-w-full items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
               {(
                 [
                   ['list', `Papers (${uniquePapers.length})`],

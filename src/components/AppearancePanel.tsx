@@ -44,7 +44,7 @@ const CANVAS_2D_THEMES: Array<{ id: BackgroundThemeId; name: string; desc: strin
   { id: 'data', name: 'Data Universe', desc: 'Animated digital waves & electric blue streams.', swatch: 'from-slate-950 via-sky-900 to-indigo-950' },
   { id: 'knowledge', name: 'Knowledge Network', desc: 'Interconnected entity hubs & graph clusters.', swatch: 'from-indigo-950 via-violet-900 to-slate-950' },
   { id: 'cosmic', name: 'Cosmic Research', desc: 'Subtle galaxies, stars & discovery particles.', swatch: 'from-black via-purple-950 to-sky-950' },
-  { id: 'minimal', name: 'Minimal Research', desc: 'Calm academic light-mode geometric backdrop.', swatch: 'from-slate-100 via-sky-100 to-violet-100' },
+  { id: 'minimal', name: 'Minimal Research', desc: 'Clean, high-contrast background in light or dark mode.', swatch: 'from-slate-100 via-sky-100 to-violet-100' },
 ];
 
 export const AppearancePanel: React.FC<AppearancePanelProps> = ({
@@ -113,7 +113,6 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
             backgroundTheme: t.id,
             ...(is3D ? { enable3D: true } : {}),
           });
-          if (t.id === 'minimal') onThemeChange('light');
         }}
         className={`rounded-xl border p-3 text-left transition-all ${
           active
@@ -396,12 +395,12 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({
                 { label: 'Crystal 14%', blurPx: 14, opacity: 0.14 },
                 { label: '3D Glass 18%', blurPx: 16, opacity: 0.18 },
                 { label: 'Frosted 34%', blurPx: 18, opacity: 0.34 },
-                { label: 'Readable 56%', blurPx: 20, opacity: 0.56 },
+                { label: 'Readable 85%', blurPx: 16, opacity: 0.85 },
               ].map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
-                  onClick={() => onChange({ ...appearance, blurPx: preset.blurPx, opacity: preset.opacity, glassVersion: 2 })}
+                  onClick={() => onChange({ ...appearance, blurPx: preset.blurPx, opacity: preset.opacity, glassVersion: 3 })}
                   className={`px-2 py-0.5 rounded-lg text-[10.5px] font-medium border transition-colors ${
                     Math.abs(appearance.opacity - preset.opacity) < 0.025
                       ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-800 dark:text-cyan-200'
