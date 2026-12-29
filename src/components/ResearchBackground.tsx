@@ -257,7 +257,7 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
   }, [appearance.mouseInteraction, wants3D, videoAllowed, wantsStaticPoster]);
 
   useEffect(() => {
-    if (videoAllowed || wantsStaticPoster || wants3D) return;
+    if (videoAllowed || wantsStaticPoster || wants3D || themeId === 'minimal') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -681,7 +681,10 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
   }
 
   const bgGradient = (() => {
-    if (themeId === 'minimal' || !isDark) {
+    if (themeId === 'minimal') {
+      return isDark ? '#0d1524' : '#f4f6fa';
+    }
+    if (!isDark) {
       return 'linear-gradient(135deg, #f4f7fc 0%, #e7eef9 48%, #ede9fe 100%)';
     }
     switch (themeId) {
@@ -713,7 +716,7 @@ export const ResearchBackground: React.FC<ResearchBackgroundProps> = ({
           style={{ backgroundImage: `url(${appearance.customBgDataUrl})` }}
         />
       )}
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
+      {themeId !== 'minimal' && <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />}
     </div>
   );
 };

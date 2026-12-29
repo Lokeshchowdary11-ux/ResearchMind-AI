@@ -240,8 +240,21 @@ export function isGeminiDailyQuotaOpen(model?: string): boolean {
   return getBreaker(DEFAULT_MODEL).check().open && getBreaker(LIGHT_MODEL).check().open;
 }
 
+export function isValidGeminiApiKey(value: string | undefined): boolean {
+  // Reject pasted dotenv blocks and invalid HTTP header characters before SDK use.
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{20,256}$/.test(value.trim());
+}
+
 export function isGeminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0);
+  return isValidGeminiApiKey(process.env.GEMINI_API_KEY);
+}
+
+function geminiConfigurationError(): RateLimitError {
+  return new RateLimitError({
+    source: 'non_retryable', status: 503, retryable: false, isDailyQuota: false,
+    code: 'GEMINI_CONFIGURATION_REQUIRED',
+    message: 'Gemini is not configured correctly. The administrator must save only the Gemini API key in GEMINI_API_KEY and redeploy. Academic search remains available.',
+  });
 }
 
 let cachedClient: GoogleGenAI | null = null;
@@ -249,13 +262,11 @@ let cachedAudioClient: GoogleGenAI | null = null;
 
 export function getGeminiClient(): GoogleGenAI {
   if (!isGeminiConfigured()) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your key in AI Studio Settings > Secrets to enable AI generation.'
-    );
+    throw geminiConfigurationError();
   }
   if (!cachedClient) {
     cachedClient = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: process.env.GEMINI_API_KEY?.trim(),
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
   }
@@ -264,13 +275,11 @@ export function getGeminiClient(): GoogleGenAI {
 
 export function getAudioGeminiClient(): GoogleGenAI {
   if (!isGeminiConfigured()) {
-    throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your key in AI Studio Settings > Secrets to enable audio features.'
-    );
+    throw geminiConfigurationError();
   }
   if (!cachedAudioClient) {
     cachedAudioClient = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: process.env.GEMINI_API_KEY?.trim(),
       apiVersion: 'v1beta',
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
