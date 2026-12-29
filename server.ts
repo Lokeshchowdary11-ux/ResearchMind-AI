@@ -70,6 +70,7 @@ import {
   probeAdminActionLinkCapability,
 } from './server/firebaseAdmin.ts';
 import { getConfiguredFirebaseProjectId, invalidateFirebaseJwtCache } from './server/firebaseJwt.ts';
+import { isProtectedResearchApiPath, researchAuthorizationStatus } from './src/lib/researchApiPolicy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -192,6 +193,22 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/api', attachOptionalAuth);
+
+// Research workspace actions consume private server resources. The sign-in UI alone
+// is not an authorization boundary. Require the same verified Firebase identity here.
+app.use('/api', (req, res, next) => {
+  if (!isProtectedResearchApiPath('/api' + req.path)) { next(); return; }
+  const status = researchAuthorizationStatus(getRequestAuth(req));
+  if (status === 401) {
+    res.status(401).json({ error: 'Sign in to use research tools.', code: 'AUTH_REQUIRED' });
+    return;
+  }
+  if (status === 403) {
+    res.status(403).json({ error: 'Verify your email and sign in to use research tools.', code: 'VERIFIED_AUTH_REQUIRED' });
+    return;
+  }
+  next();
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -2109,3 +2126,4 @@ if (isDirectExecution) {
     process.exit(1);
   });
 }
+
