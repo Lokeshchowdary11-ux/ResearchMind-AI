@@ -4,6 +4,7 @@ import {
   LIGHT_MODEL,
   getRateControlStatus,
   isGeminiDailyQuotaOpen,
+  isValidGeminiApiKey,
   isGeminiModelQuotaOpen,
   resetGeminiDailyQuotaBreaker,
   resolveLightModel,
@@ -85,5 +86,22 @@ describe('Gemini quota classification & optimization', () => {
     expect(status.usage.totals.requests).toBeGreaterThanOrEqual(0);
     expect(isGeminiModelQuotaOpen('gemini-3.5-flash-lite')).toBe(false);
     expect(isGeminiDailyQuotaOpen()).toBe(false);
+  });
+});
+
+
+describe('Gemini configuration safety', () => {
+  it('rejects pasted dotenv blocks, whitespace and missing keys', () => {
+    expect(isValidGeminiApiKey(undefined)).toBe(false);
+    expect(isValidGeminiApiKey('NODE_OPTIONS=--experimental-require-module\nAPP_URL=https://example.test')).toBe(false);
+    expect(isValidGeminiApiKey('a'.repeat(20) + '\n' + 'b'.repeat(20))).toBe(false);
+    expect(isValidGeminiApiKey('a'.repeat(39))).toBe(true);
+  });
+  it('never echoes invalid HTTP header values to the client', () => {
+    const diagnostic = 'private-placeholder-value';
+    const classified = classifyUpstreamError(new TypeError(`Headers.append: "${diagnostic}" is an invalid header value`), 'gemini');
+    expect(classified.code).toBe('UPSTREAM_CONFIGURATION_ERROR');
+    expect(classified.retryable).toBe(false);
+    expect(classified.message).not.toContain(diagnostic);
   });
 });
