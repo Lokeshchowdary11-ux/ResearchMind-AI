@@ -214,11 +214,20 @@ export default function AuthenticatedApp({
       const saved = localStorage.getItem(APPEARANCE_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<AppearanceSettings>;
-        const needsGlassMigration = parsed.glassVersion !== 2;
+        const needsGlassMigration = parsed.glassVersion !== 3;
         return {
           ...DEFAULT_APPEARANCE,
           ...parsed,
-          glassVersion: 2,
+          glassVersion: 3,
+          ...(needsGlassMigration ? {
+            backgroundTheme: DEFAULT_APPEARANCE.backgroundTheme,
+            autoContextBg: false,
+            videoEnabled: false,
+            enable3D: false,
+            animationsEnabled: false,
+            customBgDataUrl: undefined,
+            reflectionIntensity: DEFAULT_APPEARANCE.reflectionIntensity,
+          } : {}),
           blurPx: needsGlassMigration
             ? DEFAULT_APPEARANCE.blurPx
             : typeof parsed.blurPx === 'number'

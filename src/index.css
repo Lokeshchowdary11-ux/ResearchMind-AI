@@ -10,10 +10,10 @@
 :root {
   /* True 3D Transparent Glassmorphism Tokens (updated dynamically by Appearance settings) */
   --glass-blur: 16px;
-  --glass-alpha: 0.18;
-  --glass-alpha-strong: 0.28;
-  --glass-alpha-subtle: 0.12;
-  --glass-reflection-opacity: 0.55;
+  --glass-alpha: 0.85;
+  --glass-alpha-strong: 0.92;
+  --glass-alpha-subtle: 0.79;
+  --glass-reflection-opacity: 0.16;
 
   /* Fluid adaptive typography & spacing via clamp() */
   --fs-display: clamp(1.375rem, 1.1rem + 1.1vw, 2.35rem);
@@ -29,7 +29,7 @@
   --surface-glass-bg: rgba(244, 249, 255, var(--glass-alpha));
   --surface-glass-strong: rgba(248, 251, 255, var(--glass-alpha-strong));
   --surface-glass-subtle: rgba(255, 255, 255, var(--glass-alpha-subtle));
-  --surface-glass-input: rgba(255, 255, 255, 0.42);
+  --surface-glass-input: rgba(255, 255, 255, 0.94);
   --surface-glass-border: rgba(255, 255, 255, 0.42);
   --surface-glass-hairline: rgba(15, 23, 42, 0.12);
   --surface-glass-glow-cyan: rgba(6, 182, 212, 0.22);
@@ -55,7 +55,7 @@
   --surface-glass-bg: rgba(8, 15, 32, var(--glass-alpha));
   --surface-glass-strong: rgba(8, 15, 32, var(--glass-alpha-strong));
   --surface-glass-subtle: rgba(10, 20, 44, var(--glass-alpha-subtle));
-  --surface-glass-input: rgba(8, 15, 32, 0.36);
+  --surface-glass-input: rgba(15, 23, 42, 0.96);
   --surface-glass-border: rgba(255, 255, 255, 0.15);
   --surface-glass-hairline: rgba(255, 255, 255, 0.11);
   --surface-glass-glow-cyan: rgba(6, 182, 212, 0.26);
@@ -698,4 +698,12 @@
 }
 .dark .report-prose a {
   color: rgb(56 189 248);
+}
+
+/* Keep dashboard controls and tab navigation readable at phone widths. */
+@media (max-width: 639px) {
+  .glass-shell main { font-size: 0.9rem; }
+  .glass-shell main input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  .glass-shell main textarea,
+  .glass-shell main select { font-size: 1rem; }
 }
