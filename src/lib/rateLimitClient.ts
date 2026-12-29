@@ -1,3 +1,5 @@
+import { isProtectedResearchApiPath } from './researchApiPolicy.ts';
+
 export type ClientRateLimitSource =
   | 'gemini_rate_limit'
   | 'gemini_daily_quota'
@@ -43,7 +45,6 @@ let guardInstalled = false;
 const CACHE_TTLS: Array<{ prefix: string; ttlMs: number }> = [
   { prefix: '/api/health', ttlMs: 30_000 },
   { prefix: '/api/settings/status', ttlMs: 120_000 },
-  { prefix: '/api/security/status', ttlMs: 60_000 },
   { prefix: '/api/academic/search', ttlMs: 10 * 60_000 },
   { prefix: '/api/citations/doi', ttlMs: 15 * 60_000 },
   { prefix: '/api/journals/search', ttlMs: 10 * 60_000 },
@@ -232,6 +233,26 @@ export function installRateLimitFetchGuard() {
     const apiPath = isSameOriginApiPath(input);
     if (!apiPath) return nativeFetch(input, init);
 
+    // Lazily load Firebase only when a signed-in user requests a protected API.
+    // Never send credentials to a different origin, or put raw tokens in cache keys.
+    let identityScope = 'public';
+    const protectedRequest = isProtectedResearchApiPath(apiPath);
+    if (protectedRequest) {
+      try {
+        const { auth } = await import('./firebase');
+        const user = auth?.currentUser;
+        if (!user || !user.emailVerified) {
+          return new Response(JSON.stringify({ error: 'Sign in with a verified email to use research tools.', code: 'AUTH_REQUIRED' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+        }
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+        headers.set('Authorization', 'Bearer ' + await user.getIdToken());
+        identityScope = user.uid;
+        init = { ...init, headers, redirect: 'error' };
+      } catch {
+        return new Response(JSON.stringify({ error: 'Could not verify your session. Sign in again.', code: 'AUTH_REQUIRED' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+      }
+    }
+
     // Do not intercept SSE stream, auth endpoints, or lightweight startup health check for retry/cache/toast
     if (
       apiPath.startsWith('/api/research/stream') ||
@@ -244,7 +265,8 @@ export function installRateLimitFetchGuard() {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
     const bodyKey = typeof init?.body === 'string' ? init.body : '';
-    const requestKey = `${method}:${apiPath}:${bodyKey}`;
+    const exactUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const requestKey = `${identityScope}:${method}:${exactUrl}:${bodyKey}`;
     const cacheTtl = !isFormData ? getCacheTtl(apiPath) : 0;
 
     // 1. Return client-cached idempotent response when fresh
@@ -256,7 +278,7 @@ export function installRateLimitFetchGuard() {
     }
 
     // 2. Deduplicate identical concurrent in-flight requests (singleflight)
-    const canDedupe = !isFormData && (method === 'GET' || method === 'POST') && !init?.signal;
+    const canDedupe = !isFormData && cacheTtl > 0 && (method === 'GET' || method === 'POST') && !init?.signal;
     if (canDedupe) {
       const existing = inflightMap.get(requestKey);
       if (existing) {
@@ -430,3 +452,4 @@ export function installRateLimitFetchGuard() {
     // Never block app startup if host environment locks window.fetch
   }
 }
+
